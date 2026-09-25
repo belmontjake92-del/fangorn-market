@@ -2,43 +2,65 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 
 export type Network = "arbitrum" | "robinhood";
 export type Theme = "dark" | "light";
+/** A settlement choice: which chain, and how paid data is settled on it. */
+export type Choice = "robinhood-direct" | "robinhood-stealth" | "arbitrum-stealth";
 
 export interface NetworkMeta {
-  key: Network;
-  label: string; // full label, e.g. used in disclaimers
+  key: Choice;
+  chain: Network; // which chain (and backend database) this choice uses
+  chainLabel: string; // chain name for disclaimers, e.g. "Robinhood Chain"
+  label: string; // option name in the switcher
   short: string; // compact label for the switcher chip
   chainId: number;
   mode: { label: string; detail: string }; // paid-data settlement mode
 }
 
-/** The two networks the app can operate on, chosen live in the header. */
-export const NETWORKS: Record<Network, NetworkMeta> = {
-  robinhood: {
-    key: "robinhood",
-    label: "Robinhood Chain",
-    short: "Robinhood",
+/** The settlement choices the app offers, picked live in the header. */
+export const NETWORKS: Record<Choice, NetworkMeta> = {
+  "robinhood-direct": {
+    key: "robinhood-direct",
+    chain: "robinhood",
+    chainLabel: "Robinhood Chain",
+    label: "Robinhood Chain · Direct",
+    short: "Robinhood · Direct",
     chainId: 46630,
-    mode: { label: "Direct + Stealth", detail: "Robinhood-native · public pay, or Semaphore ZK stealth access" },
+    mode: { label: "Direct", detail: "Settle straight from your wallet. Your address is public." },
   },
-  arbitrum: {
-    key: "arbitrum",
-    label: "Arbitrum Sepolia (Stealth)",
+  "robinhood-stealth": {
+    key: "robinhood-stealth",
+    chain: "robinhood",
+    chainLabel: "Robinhood Chain",
+    label: "Robinhood Chain · Stealth",
+    short: "Robinhood · Stealth",
+    chainId: 46630,
+    mode: { label: "Stealth", detail: "Access proven with a Semaphore zero-knowledge proof." },
+  },
+  "arbitrum-stealth": {
+    key: "arbitrum-stealth",
+    chain: "arbitrum",
+    chainLabel: "Arbitrum Sepolia",
+    label: "Arbitrum Sepolia · Stealth",
     short: "Arbitrum · Stealth",
     chainId: 421614,
-    mode: { label: "Stealth", detail: "x402f + Semaphore ZK · unlinkable buyer" },
+    mode: { label: "Stealth", detail: "x402f with a Semaphore zero-knowledge proof." },
   },
 };
 
-const envDefault: Network = ((import.meta.env.VITE_NETWORK_LABEL as string | undefined) ?? "")
+const isChoice = (v: string | null): v is Choice => !!v && v in NETWORKS;
+// Older saved values were just a chain name; map them onto a choice.
+const LEGACY: Record<string, Choice> = { robinhood: "robinhood-direct", arbitrum: "arbitrum-stealth" };
+
+const envDefault: Choice = ((import.meta.env.VITE_NETWORK_LABEL as string | undefined) ?? "")
   .toLowerCase()
   .includes("robinhood")
-  ? "robinhood"
-  : "arbitrum";
+  ? "robinhood-direct"
+  : "arbitrum-stealth";
 
 interface Prefs {
-  network: Network;
+  network: Network; // the chain, used for data
+  choice: Choice; // chain + settlement mode
   meta: NetworkMeta;
-  setNetwork: (n: Network) => void;
+  setChoice: (c: Choice) => void;
   theme: Theme;
   setTheme: (t: Theme) => void;
   toggleTheme: () => void;
@@ -52,12 +74,16 @@ function read<T extends string>(key: string, fallback: T): T {
 }
 
 export function PrefsProvider({ children }: { children: ReactNode }) {
-  const [network, setNetwork] = useState<Network>(() => read<Network>("fm.network", envDefault));
+  const [choice, setChoice] = useState<Choice>(() => {
+    const saved = typeof localStorage === "undefined" ? null : localStorage.getItem("fm.network");
+    if (isChoice(saved)) return saved;
+    return (saved && LEGACY[saved]) || envDefault;
+  });
   const [theme, setTheme] = useState<Theme>(() => read<Theme>("fm.theme", "dark"));
 
   useEffect(() => {
-    localStorage.setItem("fm.network", network);
-  }, [network]);
+    localStorage.setItem("fm.network", choice);
+  }, [choice]);
 
   useEffect(() => {
     localStorage.setItem("fm.theme", theme);
@@ -65,9 +91,10 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
   }, [theme]);
 
   const value: Prefs = {
-    network,
-    meta: NETWORKS[network],
-    setNetwork,
+    network: NETWORKS[choice].chain,
+    choice,
+    meta: NETWORKS[choice],
+    setChoice,
     theme,
     setTheme,
     toggleTheme: () => setTheme((t) => (t === "dark" ? "light" : "dark")),

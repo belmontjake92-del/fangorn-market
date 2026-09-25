@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet } from "react-router-dom";
 import { ConnectWallet } from "./ConnectWallet";
 import { ChainMark } from "./ChainLogos";
-import { NETWORKS, usePrefs, type Network } from "../lib/prefs";
+import { NETWORKS, usePrefs, type Choice } from "../lib/prefs";
 
 const nav = [
   { to: "/", label: "Overview", end: true },
@@ -32,9 +32,9 @@ function Logo() {
   );
 }
 
-/** Live network chooser: Robinhood (direct) or Arbitrum Sepolia (stealth). */
+/** Live settlement chooser: Robinhood Direct, Robinhood Stealth, or Arbitrum Stealth. */
 function NetworkSwitcher() {
-  const { network, setNetwork } = usePrefs();
+  const { choice, setChoice } = usePrefs();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -46,7 +46,7 @@ function NetworkSwitcher() {
     return () => document.removeEventListener("mousedown", onDoc);
   }, []);
 
-  const meta = NETWORKS[network];
+  const meta = NETWORKS[choice];
   return (
     <div ref={ref} className="relative">
       <button
@@ -54,31 +54,31 @@ function NetworkSwitcher() {
         className="flex items-center gap-2 rounded-full border border-border bg-surface px-3 py-1.5 text-xs text-fg hover:border-accent/40"
         title="Switch network"
       >
-        <ChainMark network={network} size={16} className="shrink-0" />
+        <ChainMark network={meta.chain} size={16} className="shrink-0" />
         <span className="font-mono">{meta.short}</span>
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden className={`transition-transform ${open ? "rotate-180" : ""}`}>
           <path d="M6 9l6 6 6-6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       </button>
       {open && (
-        <div className="absolute right-0 z-20 mt-2 w-64 overflow-hidden rounded-xl border border-border bg-elevated shadow-xl">
-          {(Object.keys(NETWORKS) as Network[]).map((k) => {
+        <div className="absolute right-0 z-20 mt-2 w-72 overflow-hidden rounded-xl border border-border bg-elevated shadow-xl">
+          {(Object.keys(NETWORKS) as Choice[]).map((k) => {
             const n = NETWORKS[k];
-            const active = k === network;
+            const active = k === choice;
             return (
               <button
                 key={k}
                 onClick={() => {
-                  setNetwork(k);
+                  setChoice(k);
                   setOpen(false);
                 }}
                 className={`flex w-full items-center gap-3 px-3 py-2.5 text-left hover:bg-white/5 ${active ? "bg-white/5" : ""}`}
               >
-                <ChainMark network={k} size={26} className="shrink-0" />
+                <ChainMark network={n.chain} size={26} className="shrink-0" />
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm text-fg">{n.label}</span>
                   <span className="block text-[11px] text-dim">
-                    chain {n.chainId} · {n.mode.label} settlement
+                    {n.mode.detail}
                   </span>
                 </span>
                 {active && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />}
@@ -86,7 +86,7 @@ function NetworkSwitcher() {
             );
           })}
           <div className="border-t border-border-soft px-3 py-2 text-[10px] leading-relaxed text-dim">
-            Arbitrum is the privacy (stealth) network - buyers stay unlinkable. Robinhood settles directly.
+            Stealth keeps which buyer is decrypting private on both chains. Direct is simpler, but your address is public. Both are testnets.
           </div>
         </div>
       )}
@@ -124,7 +124,7 @@ function ThemeToggle() {
 }
 
 export function Layout() {
-  const meta = NETWORKS[usePrefs().network];
+  const meta = usePrefs().meta;
   return (
     <div className="flex min-h-screen">
       <aside className="sticky top-0 hidden h-screen w-56 shrink-0 flex-col border-r border-border-soft bg-surface p-3 md:flex">
@@ -146,14 +146,14 @@ export function Layout() {
           ))}
         </nav>
         <div className="mt-auto px-3 py-2 text-[10px] leading-relaxed text-dim">
-          Simulated data on {meta.label}. Independent app for Robinhood Chain.
+          Testnet data on {meta.chainLabel}. Independent app built on Fangorn.
         </div>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-10 flex items-center justify-between border-b border-border-soft bg-bg/80 px-6 py-3 backdrop-blur">
           <div className="flex items-center gap-2 text-xs text-muted">
-            <ChainMark network={usePrefs().network} size={16} className="shrink-0" />
+            <ChainMark network={meta.chain} size={16} className="shrink-0" />
             <span className="font-mono">{meta.label}</span>
           </div>
           <div className="flex items-center gap-2">

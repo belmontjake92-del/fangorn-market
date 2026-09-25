@@ -8,7 +8,7 @@ import { timeAgo, usdcMicro } from "../lib/format";
 
 export default function Overview() {
   const { address } = useAccount();
-  const NETWORK_LABEL = useNetworkMeta().label;
+  const NETWORK_LABEL = useNetworkMeta().chainLabel;
   const deployments = useDeployments();
   const assets = useDataAssets();
   const resources = useResources();
@@ -60,7 +60,7 @@ export default function Overview() {
       <div className="mt-5 grid gap-4 md:grid-cols-2">
         <FeatureCard
           title="Deploy proven agents"
-          body="Discover agents already built and optimized by the community. Compare transparent performance, risk, and provenance before you deploy."
+          body="Browse agents that have actually run and settled on-chain. Compare their real fills, risk limits, and provenance before you trust them."
           cta="Explore Agents"
           to="/marketplace"
         />
@@ -89,7 +89,6 @@ export default function Overview() {
       {/* Trust strip */}
       <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-2 border-y border-border-soft py-3 text-[11px] text-dim">
         {[
-          "2nd place - Arbitrum Open House NYC Buildathon",
           "Versioned data provenance",
           "Programmable data access",
           "Built for Robinhood Chain",
@@ -105,11 +104,11 @@ export default function Overview() {
       {/* Your workspace */}
       <div className="mt-10 flex items-baseline justify-between">
         <h2 className="font-display text-2xl text-fg">Your workspace</h2>
-        <span className="font-mono text-[11px] text-dim">live · {NETWORK_LABEL}</span>
+        <span className="font-mono text-[11px] text-dim">testnet · {NETWORK_LABEL}</span>
       </div>
 
       <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-5">
-        <Stat label="Active Agents" value={deployments.data?.length ?? "-"} />
+        <Stat label="Agents" value={deployments.data?.length ?? "-"} />
         <Stat label="Data Assets" value={assets.data?.length ?? "-"} />
         <Stat label="Grove Records" value={observationCount || "-"} />
         <Stat label="Monetized Signals" value={resources.data?.length ?? "-"} />

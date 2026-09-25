@@ -24,7 +24,7 @@ const boards = {
 
 export default function Leaderboards() {
   const net = useNetwork();
-  const netLabel = useNetworkMeta().label;
+  const netLabel = useNetworkMeta().chainLabel;
   const deployments = useDeployments();
   const [board, setBoard] = useState<keyof typeof boards>("realized");
 

@@ -27,6 +27,9 @@ interface MarketAgent {
   accent: string;
   spark: number[];
   onchain: boolean;
+  realizedNum: number; // 1e6 units, for sorting
+  fillCount: number;
+  ddNum: number; // peak-to-trough cash drawdown, 1e6 units
 }
 
 const stateStyle: Record<AgentState, string> = {
@@ -40,11 +43,20 @@ function realToAgent(d: DeploymentRow, netLabel: string, detail?: DeploymentDeta
   const kind = d.kind ?? "trade";
   const category = kind === "alert" ? "Risk Monitoring" : kind === "signal" ? "Market Research" : "Portfolio Management";
   const fills = detail?.fills ?? [];
-  const spark = fills.length > 1 ? [...fills].reverse().map((f) => toNum(f.cashAfter)) : [100, 100.2, 99.8, 100.4, 100.1];
+  const cashPath = [...fills].reverse().map((f) => Number(f.cashAfter));
+  // Real history only: a flat line when there is not enough data to draw.
+  const spark = cashPath.length > 1 ? cashPath.map((c) => c / 1e6) : [0, 0];
   const realized = fills.reduce((s, f) => s + Number(f.realizedPnl), 0);
+  let peak = Number(d.opening_cash);
+  let dd = 0;
+  for (const c of cashPath) {
+    peak = Math.max(peak, c);
+    dd = Math.max(dd, peak - c);
+  }
+  const money = (n: number) => `${n < 0 ? "-" : "+"}$${Math.abs(n / 1e6).toFixed(2)}`;
   const perf =
     kind === "trade"
-      ? `${realized >= 0 ? "+" : ""}$${(realized / 1e6).toFixed(2)} realized`
+      ? `${money(realized)} realized`
       : kind === "signal"
         ? "Sells derived signals"
         : "Read-only monitoring";
@@ -53,11 +65,11 @@ function realToAgent(d: DeploymentRow, netLabel: string, detail?: DeploymentDeta
     href: `/agents/${d.id}`,
     name: d.agent_name ?? d.key,
     builder: "You · on-chain",
-    version: "live",
+    version: `${d.market_symbol} · #${d.id.slice(2, 8)}`,
     category,
     risk: kind === "trade" ? "Medium" : "Read-only",
-    drawdown: "-",
-    state: "live",
+    drawdown: kind === "trade" && fills.length ? `-$${(dd / 1e6).toFixed(2)}` : "",
+    state: "paper",
     verified: true,
     perf,
     period: `${fills.length} fills · ${netLabel}`,
@@ -73,6 +85,9 @@ function realToAgent(d: DeploymentRow, netLabel: string, detail?: DeploymentDeta
     accent: kind === "signal" ? "#d6a84a" : kind === "alert" ? "#9a8fd4" : "#6fa8c9",
     spark,
     onchain: true,
+    realizedNum: realized,
+    fillCount: fills.length,
+    ddNum: dd,
   };
 }
 
@@ -117,7 +132,7 @@ function AgentCard({ a, extra }: { a: MarketAgent; extra: number }) {
       <div className="mt-3 flex flex-wrap gap-1.5">
         <Chip>{a.category}</Chip>
         <Chip>Risk: {a.risk}</Chip>
-        <Chip>DD {a.drawdown}</Chip>
+        {a.drawdown && <Chip>Max DD {a.drawdown}</Chip>}
       </div>
       </Link>
 
@@ -127,10 +142,10 @@ function AgentCard({ a, extra }: { a: MarketAgent; extra: number }) {
           {totalDeploys != null && <span className="font-mono">{totalDeploys.toLocaleString()} deploys</span>}
           {a.rating != null && <Stars n={a.rating} />}
           <Link
-            to={`/deploy?agent=${encodeURIComponent(a.id)}&name=${encodeURIComponent(a.name)}`}
+            to={a.href}
             className="font-medium text-accent hover:underline"
           >
-            Deploy →
+            View →
           </Link>
         </div>
       </div>
@@ -144,7 +159,7 @@ const Chip = ({ children }: { children: React.ReactNode }) => (
 
 export default function Marketplace() {
   const net = useNetwork();
-  const netLabel = useNetworkMeta().label;
+  const netLabel = useNetworkMeta().chainLabel;
   const deployments = useDeployments();
   const details = useQueries({
     queries: (deployments.data ?? [])
@@ -154,7 +169,7 @@ export default function Marketplace() {
 
   const [cat, setCat] = useState<string | null>(null);
   const [risk, setRisk] = useState<string | null>(null);
-  const [sort, setSort] = useState<"deploys" | "rating" | "drawdown">("deploys");
+  const [sort, setSort] = useState<"pnl" | "fills" | "drawdown">("pnl");
   const [query, setQuery] = useState("");
 
   const agents = useMemo<MarketAgent[]>(() => {
@@ -168,10 +183,9 @@ export default function Marketplace() {
     .filter((a) => (risk ? a.risk === risk : true))
     .filter((a) => (query ? (a.name + a.summary).toLowerCase().includes(query.toLowerCase()) : true))
     .sort((x, y) => {
-      if (x.onchain !== y.onchain) return x.onchain ? -1 : 1; // real on-chain first
-      if (sort === "rating") return (y.rating ?? 0) - (x.rating ?? 0);
-      if (sort === "drawdown") return parseFloat(x.drawdown.replace(/[-%-]/g, "") || "0") - parseFloat(y.drawdown.replace(/[-%-]/g, "") || "0");
-      return (y.deploys ?? 9e9) - (x.deploys ?? 9e9);
+      if (sort === "fills") return y.fillCount - x.fillCount;
+      if (sort === "drawdown") return x.ddNum - y.ddNum;
+      return y.realizedNum - x.realizedNum;
     });
 
   return (
@@ -198,7 +212,7 @@ export default function Marketplace() {
           <FilterGroup title="Risk level" items={[...RISK_LEVELS]} active={risk} onPick={setRisk} pill />
           <div>
             <div className="mb-2 text-[11px] uppercase tracking-wider text-dim">Sort by</div>
-            {([["deploys", "Deployments"], ["rating", "Rating"], ["drawdown", "Lowest drawdown"]] as const).map(([k, label]) => (
+            {([["pnl", "Realized PnL"], ["fills", "Most fills"], ["drawdown", "Lowest drawdown"]] as const).map(([k, label]) => (
               <button key={k} onClick={() => setSort(k)} className={`block w-full rounded-md px-2 py-1 text-left text-xs ${sort === k ? "bg-white/5 text-fg" : "text-dim hover:text-muted"}`}>
                 {label}
               </button>
@@ -209,7 +223,7 @@ export default function Marketplace() {
         <div>
           <div className="mb-3 flex items-center justify-between text-xs text-dim">
             <span>{filtered.length} agents{cat ? ` · ${cat}` : " · All"}</span>
-            <span>Real on-chain agents shown first</span>
+            <span>Agents that have settled on-chain</span>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             {filtered.map((a) => (

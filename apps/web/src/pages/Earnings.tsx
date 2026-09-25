@@ -13,8 +13,8 @@ export default function Earnings() {
     <div className="mx-auto max-w-4xl">
       <h1 className="font-display text-3xl text-fg">Earnings</h1>
       <p className="mt-1 text-sm text-muted">
-        Revenue from selling access to your intelligence. Buyers pay through unlinkable stealth identities - you see the
-        sale, not who they are.
+        Revenue from selling access to your intelligence. Stealth purchases hide who is decrypting behind a
+        zero-knowledge proof. Direct purchases show the buyer&apos;s address.
       </p>
       <div className="mt-2 font-mono text-[11px] text-dim">owner {shortAddr(owner)}{!address && " (platform default - connect wallet for yours)"}</div>
 
@@ -35,7 +35,7 @@ export default function Earnings() {
                 <thead className="text-[11px] uppercase tracking-wide text-dim">
                   <tr className="border-b border-border-soft">
                     <th className="px-4 py-2 text-left font-medium">When</th>
-                    <th className="px-4 py-2 text-left font-medium">Buyer (stealth)</th>
+                    <th className="px-4 py-2 text-left font-medium">Buyer</th>
                     <th className="px-4 py-2 text-right font-medium">Amount</th>
                     <th className="px-4 py-2 text-left font-medium">Nullifier</th>
                   </tr>
@@ -45,7 +45,11 @@ export default function Earnings() {
                     <tr key={i} className="border-b border-border-soft/60 last:border-0">
                       <td className="px-4 py-2.5 text-dim">{timeAgo(p.ts)}</td>
                       <td className="px-4 py-2.5">
-                        <Mono className="text-violet">{p.buyerStealth ? shortAddr(p.buyerStealth) : "-"}</Mono>
+                        {p.buyerStealth ? (
+                          <Mono className="text-violet">{shortAddr(p.buyerStealth)}</Mono>
+                        ) : (
+                          <span className="text-dim">hidden (ZK proof)</span>
+                        )}
                       </td>
                       <td className="px-4 py-2.5 text-right text-accent">{usdcMicro(p.amount)}</td>
                       <td className="px-4 py-2.5">

@@ -19,7 +19,7 @@ function Toggle({ on, onClick }: { on: boolean; onClick: () => void }) {
       className={`relative h-5 w-9 rounded-full transition-colors ${on ? "bg-accent" : "bg-surface-2"}`}
       aria-pressed={on}
     >
-      <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-bg transition-transform ${on ? "translate-x-4" : "translate-x-0.5"}`} />
+      <span className={`absolute left-0 top-0.5 h-4 w-4 rounded-full bg-bg transition-transform ${on ? "translate-x-4" : "translate-x-0.5"}`} />
     </button>
   );
 }
@@ -52,7 +52,7 @@ export default function Settings() {
         <SectionTitle>Account</SectionTitle>
         <Card className="space-y-2 p-4 text-sm">
           <Row k="Connected wallet" v={address ? shortAddr(address) : "Not connected"} />
-          <Row k="Network" v={meta.label} />
+          <Row k="Network" v={meta.chainLabel} />
           <Row k="Settlement asset" v="USDC" />
           <Row k="Paid-data mode" v={`${meta.mode.label} - ${meta.mode.detail}`} />
         </Card>
