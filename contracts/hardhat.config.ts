@@ -29,6 +29,21 @@ const config: HardhatUserConfig = {
       },
     },
   },
+  // Source verification. Robinhood Chain's explorer is Blockscout and needs no key.
+  etherscan: {
+    apiKey: { robinhoodTestnet: "blockscout" },
+    customChains: [
+      {
+        network: "robinhoodTestnet",
+        chainId: RH_CHAIN_ID,
+        urls: {
+          apiURL: "https://explorer.testnet.chain.robinhood.com/api",
+          browserURL: "https://explorer.testnet.chain.robinhood.com",
+        },
+      },
+    ],
+  },
+  sourcify: { enabled: false },
   networks: {
     // PoseidonT3 (Semaphore) exceeds 24 KB when compiled locally; live chains use
     // the canonical prebuilt copy via the CREATE2 proxy instead.
