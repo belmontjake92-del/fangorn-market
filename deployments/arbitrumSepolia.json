@@ -13,5 +13,6 @@
     "BTC/USD": "BTC",
     "TSLA/USD": "TSLA"
   },
-  "signedOracleDeployedAt": "2026-10-01T18:42:22.200Z"
+  "signedOracleDeployedAt": "2026-10-01T18:42:22.200Z",
+  "signedFromBlock": "314726131"
 }

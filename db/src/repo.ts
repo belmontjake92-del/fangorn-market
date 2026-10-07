@@ -180,6 +180,34 @@ export class Repo {
     return { ...rowToObservation(row), attestation: raw ? (JSON.parse(raw) as unknown) : null };
   }
 
+  /** True if any observation of `symbol` was recorded for unix second `ts`. */
+  hasObservationAt(symbol: string, ts: number): boolean {
+    return !!this.db.prepare(`SELECT 1 FROM observations WHERE symbol = ? AND ts = ? LIMIT 1`).get(symbol, ts);
+  }
+
+  /** Highest seq used by a publisher's series (0 if none). */
+  maxObservationSeq(publisher: string, namespace: string, symbol: string): number {
+    const row = this.db
+      .prepare(`SELECT MAX(seq) AS s FROM observations WHERE publisher = ? AND namespace = ? AND symbol = ?`)
+      .get(publisher, namespace, symbol) as { s: number | null } | undefined;
+    return Number(row?.s ?? 0);
+  }
+
+  /** Newest observation time in a namespace, or null. */
+  latestObservationTs(namespace: string): number | null {
+    const row = this.db.prepare(`SELECT MAX(ts) AS t FROM observations WHERE namespace = ?`).get(namespace) as
+      | { t: number | null }
+      | undefined;
+    return row?.t ?? null;
+  }
+
+  /** True if this deployment already has a fill recorded from `txHash`. */
+  hasFillTx(deploymentId: string, txHash: string): boolean {
+    return !!this.db
+      .prepare(`SELECT 1 FROM fills WHERE deployment_id = ? AND tx_hash = ? LIMIT 1`)
+      .get(deploymentId, txHash);
+  }
+
   /** Signed observations recorded locally but not yet committed to the Grove, oldest first. */
   unpublishedObservations(publisher: string, namespace: string, symbol: string): ObservationDetail[] {
     const rows = this.db

@@ -28,7 +28,31 @@ export type RepoFor = (network: string) => Repo;
  */
 export function createServer(repoFor: RepoFor, webDist?: string): Express {
   const app = express();
-  app.use(express.json());
+  app.disable("x-powered-by");
+  app.use(express.json({ limit: "16kb" }));
+  app.use((_req, res, next) => {
+    // Baseline hardening. The CSP allows the Google Fonts the app loads and
+    // HTTPS/WSS connections (wallet RPCs, the Uniswap quoter on Arbitrum One).
+    res.header("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+    res.header("X-Content-Type-Options", "nosniff");
+    res.header("X-Frame-Options", "DENY");
+    res.header("Referrer-Policy", "strict-origin-when-cross-origin");
+    res.header(
+      "Content-Security-Policy",
+      [
+        "default-src 'self'",
+        "script-src 'self'",
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+        "font-src 'self' https://fonts.gstatic.com data:",
+        "img-src 'self' data:",
+        "connect-src 'self' https: wss:",
+        "frame-ancestors 'none'",
+        "base-uri 'self'",
+        "object-src 'none'",
+      ].join("; "),
+    );
+    next();
+  });
   app.use((_req, res, next) => {
     res.header("Access-Control-Allow-Origin", "*");
     res.header("Access-Control-Allow-Methods", "GET, POST, OPTIONS");

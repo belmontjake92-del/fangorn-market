@@ -10,6 +10,8 @@ primary_region = "iad"
   NODE_ENV = "production"
   # Paper worker disabled: the site shows only real on-chain activity.
   AGENT_WORKER = "0"
+  # Read-only chain indexer: keeps the site current with on-chain prices and fills.
+  CHAIN_INDEXER = "1"
   WORKER_INTERVAL_MS = "180000"
 
 [http_service]

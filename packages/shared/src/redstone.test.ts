@@ -5,6 +5,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Hex } from "viem";
 import {
+  attestationFromCalldata,
   buildRedstonePayload,
   redstoneMedian,
   redstoneValueToUnits,
@@ -53,6 +54,26 @@ test("a duplicated signer does not count twice", async () => {
 
 test("payload encoder is stable (the contract tests run this exact payload)", () => {
   assert.equal(buildRedstonePayload(att), fx.payloads.valid);
+});
+
+test("an attestation is recovered intact from updatePrice calldata", async () => {
+  const selectorAndArgs = `0x52a1d4f0${"ab".repeat(32)}`; // any call data in front of the payload
+  const recovered = await attestationFromCalldata(`${selectorAndArgs}${fx.payloads.valid.slice(2)}` as Hex);
+  assert.ok(recovered);
+  assert.equal(recovered.feedId, "ETH");
+  assert.equal(recovered.timestampMs, att.timestampMs);
+  assert.equal(buildRedstonePayload(recovered), fx.payloads.valid); // byte-for-byte the same payload
+  const check = await verifyRedstoneAttestation(recovered);
+  assert.equal(check.ok, true, check.reason);
+  assert.equal(check.priceScaled, BigInt(fx.expected.priceScaled));
+  assert.deepEqual(new Set(recovered.signatures.map((s) => s.signer)), new Set(fx.expected.signers));
+});
+
+test("calldata without a valid payload yields null, never a throw", async () => {
+  assert.equal(await attestationFromCalldata("0x"), null);
+  assert.equal(await attestationFromCalldata("0x1234"), null);
+  assert.equal(await attestationFromCalldata(`0x${"00".repeat(200)}000002ed57011e0000` as Hex), null);
+  assert.equal(await attestationFromCalldata("0xzz" as Hex), null);
 });
 
 test("value conversion and median follow RedStone's rules", () => {

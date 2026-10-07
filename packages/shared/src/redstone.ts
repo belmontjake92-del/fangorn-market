@@ -1,4 +1,4 @@
-import { concat, keccak256, recoverAddress, stringToHex, toHex, type Address, type Hex } from "viem";
+import { concat, hexToString, keccak256, recoverAddress, stringToHex, toHex, type Address, type Hex } from "viem";
 
 /**
  * RedStone signed prices, checked with nothing but viem.
@@ -212,6 +212,78 @@ export function parseRedstoneAttestation(raw: unknown): RedstoneAttestation | nu
     decimals: a.decimals,
     signatures,
   };
+}
+
+// ───────────────────────────── payload parsing ─────────────────────────────
+
+const FEED_ID_RE = /^[A-Za-z0-9._-]{1,31}$/;
+
+/** units with `decimals` places as the shortest decimal string ("2702.68233198"). */
+function unitsToValue(units: bigint, decimals: number): string {
+  const base = 10n ** BigInt(decimals);
+  const frac = (units % base).toString().padStart(decimals, "0").replace(/0+$/, "");
+  return frac ? `${units / base}.${frac}` : `${units / base}`;
+}
+
+/**
+ * Recover a RedStone attestation from calldata that ends with a RedStone
+ * payload (e.g. a SignedPriceOracle.updatePrice transaction), so prices pushed
+ * on-chain can be re-checked later from the chain alone. Reads from the end,
+ * like the contract. Returns null for anything that isn't a single-feed,
+ * single-price payload we can reproduce byte for byte. Signers are recovered
+ * from the signatures, never taken from the input.
+ */
+export async function attestationFromCalldata(data: Hex): Promise<RedstoneAttestation | null> {
+  const hex = data.startsWith("0x") ? data.slice(2) : data;
+  if (hex.length % 2 !== 0 || !/^[0-9a-fA-F]*$/.test(hex)) return null;
+  let end = hex.length / 2;
+  const take = (n: number): string => {
+    if (n < 0 || end - n < 0) throw new Error("payload too short");
+    const out = hex.slice((end - n) * 2, end * 2);
+    end -= n;
+    return out;
+  };
+  const num = (h: string): bigint => (h.length ? BigInt(`0x${h}`) : 0n);
+  try {
+    if (`0x${take(9)}`.toLowerCase() !== REDSTONE_MARKER) return null;
+    take(Number(num(take(3)))); // unsigned metadata
+    const count = Number(num(take(2)));
+    if (count < 1 || count > 16) return null;
+
+    const parsed: { feedId: string; timestampMs: number; units: bigint; signature: Hex }[] = [];
+    for (let i = 0; i < count; i++) {
+      const signature = `0x${take(65)}` as Hex;
+      const points = Number(num(take(3)));
+      const valueSize = Number(num(take(4)));
+      if (points !== 1 || valueSize !== VALUE_BYTE_SIZE) return null;
+      const timestampMs = Number(num(take(6)));
+      const units = num(take(VALUE_BYTE_SIZE));
+      const feedId = hexToString(`0x${take(32)}`).replace(/\0+$/, "");
+      parsed.unshift({ feedId, timestampMs, units, signature }); // keep payload order
+    }
+    const [first] = parsed;
+    if (!first || !FEED_ID_RE.test(first.feedId)) return null;
+    if (parsed.some((p) => p.feedId !== first.feedId || p.timestampMs !== first.timestampMs)) return null;
+
+    const att: RedstoneAttestation = {
+      kind: "redstone",
+      dataServiceId: REDSTONE_PRIMARY_PROD.dataServiceId,
+      feedId: first.feedId,
+      timestampMs: first.timestampMs,
+      decimals: REDSTONE_DECIMALS,
+      signatures: [],
+    };
+    for (const p of parsed) {
+      const value = unitsToValue(p.units, REDSTONE_DECIMALS);
+      if (redstoneValueToUnits(value) !== p.units) return null; // must re-encode to the signed bytes
+      const sig: RedstoneSignature = { value, signature: p.signature, signer: "0x0000000000000000000000000000000000000000" };
+      sig.signer = await recoverRedstoneSigner(att, sig);
+      att.signatures.push(sig);
+    }
+    return att;
+  } catch {
+    return null;
+  }
 }
 
 // ───────────────────────────── gateway fetch ─────────────────────────────
