@@ -1,10 +1,10 @@
 {
   "network": "robinhoodTestnet",
   "chainId": 46630,
-  "priceOracle": "0x309180b85a4316d0c582cb1aa5f809866d90d38a",
+  "priceOracle": "0x175af7d461f86878d06cf0b36534a262b73df07d",
   "settlementLedger": "0x76e33c415595550f30286114b4270fc3ef857303",
   "owner": "0xa6f07f90fb1defe9a3847870e5860d6c9017bb6d",
-  "maxStaleness": "3600",
+  "maxStaleness": "300",
   "deployedAt": "2026-07-29T07:44:25.376Z",
   "dataRegistry": "0xc10534cbfaa6fb1edfe49b425faa108443763303",
   "dataRegistryDeployedAt": "2026-07-29T08:06:34.235Z",
@@ -16,5 +16,13 @@
   "semaphore": "0xe8ffc6065c82e0d94a61249aea40a1990e6c7a09",
   "stealthAccessRegistry": "0x9c84d2edc68e7c2b592e80b99b8d7c32645d9f85",
   "stealthFromBlock": "124231467",
-  "stealthDeployedAt": "2026-09-25T18:24:58.386Z"
+  "stealthDeployedAt": "2026-09-25T18:24:58.386Z",
+  "legacyPriceOracle": "0x309180b85a4316d0c582cb1aa5f809866d90d38a",
+  "signedPriceOracle": "0x175af7d461f86878d06cf0b36534a262b73df07d",
+  "signedMarkets": {
+    "ETH/USD": "ETH",
+    "BTC/USD": "BTC",
+    "TSLA/USD": "TSLA"
+  },
+  "signedOracleDeployedAt": "2026-10-01T18:42:04.311Z"
 }

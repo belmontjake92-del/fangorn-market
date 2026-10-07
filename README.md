@@ -24,7 +24,8 @@ Execution is deliberately separate and not part of Fangorn. Real trades route th
 
 ## What is built here
 
-- Solidity contracts for settlement (PriceOracle, SettlementLedger), plus the Robinhood ports (a Solidity DataRegistry and a full direct-settlement x402 stack: USDC with EIP-3009, a paid-access contract, and an access worker with X25519 + AES-GCM encryption).
+- Solidity contracts for settlement (SignedPriceOracle, SettlementLedger), plus the Robinhood ports (a Solidity DataRegistry and a full direct-settlement x402 stack: USDC with EIP-3009, a paid-access contract, and an access worker with X25519 + AES-GCM encryption).
+- Source-signed prices. Agents settle at prices signed by RedStone's oracle nodes (3 of 5 must sign). The signatures are stored in the Grove next to each price and get checked by the indexer, by SignedPriceOracle on-chain (it rejects unsigned, stale or replayed prices, and has no owner price setter), and in the browser by anyone who clicks "Check signatures" on the Grove page. Agents marked "Test feed" ran before this on our own test prices.
 - The deterministic agents (momentum, mean reversion, signal, alert) and their runtime.
 - The API, the sqlite indexer, and the backtest engine.
 - The React app: marketplace, studio with presets, the Grove view, leaderboards, the network switcher, dark and light themes, and the non-custodial Trade page.
@@ -37,6 +38,18 @@ Prerequisites: Node 24 and pnpm 10.4.0.
 pnpm install
 pnpm -r test                 # unit tests
 pnpm check:sepolia           # read-only Grove connectivity check
+```
+
+Run an agent on signed prices (needs FANGORN_PRIVATE_KEY and Pinata keys in .env):
+
+```bash
+NETWORK=robinhood pnpm --filter @fangorn-market/agent-runtime run:signed-agent
+```
+
+To keep them trading on their own (Windows), install the hourly autopilot task. It runs both chains for just under an hour each time, records every signed price, and commits them to the Grove in batches of 90 to stay inside the Pinata quota. Logs go to `.data/logs`, one file per chain per day.
+
+```bash
+powershell -ExecutionPolicy Bypass -File ops/install-autopilot.ps1
 ```
 
 Run the app (API serves the data, web is the frontend):

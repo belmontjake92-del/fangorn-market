@@ -1,28 +1,45 @@
 import type { Fangorn, NamespaceChange } from "@fangorn-network/sdk";
 import type { Hex } from "viem";
 import type { Repo } from "@fangorn-market/db";
-import { PRICE_OBSERVATION_SCHEMA, parsePriceObservation } from "@fangorn-market/shared";
+import { PRICE_OBSERVATION_SCHEMAS, parsePriceObservation, verifyObservation } from "@fangorn-market/shared";
+
+/**
+ * Mirror one Grove vertex into the DB if it's a price observation. Every
+ * observation is re-checked against its source signature on the way in, so the
+ * DB records whether the value itself is verified, not just who published it.
+ */
+async function recordVertex(
+  repo: Repo,
+  v: { schemaId: string; payload: unknown },
+  where: { publisher: Hex; namespace: string; commitCid: string },
+): Promise<boolean> {
+  if (!PRICE_OBSERVATION_SCHEMAS.includes(v.schemaId)) return false;
+  const o = parsePriceObservation(v.payload);
+  if (!o) return false;
+  const check = await verifyObservation(o);
+  return repo.recordObservation({
+    publisher: where.publisher,
+    namespace: where.namespace,
+    schemaId: v.schemaId,
+    symbol: o.symbol,
+    marketId: o.marketId,
+    priceScaled: BigInt(o.price),
+    ts: o.ts,
+    seq: o.seq,
+    source: o.source,
+    commitCid: where.commitCid,
+    attestation: o.attestation === undefined ? null : JSON.stringify(o.attestation),
+    verified: check.verified,
+    verifyNote: check.reason,
+  });
+}
 
 /** Record the price observations in one namespace change into the DB mirror. */
-export function recordChange(repo: Repo, change: NamespaceChange): number {
+export async function recordChange(repo: Repo, change: NamespaceChange): Promise<number> {
   let inserted = 0;
   for (const v of change.addedVertices) {
-    if (v.schemaId !== PRICE_OBSERVATION_SCHEMA) continue;
-    const o = parsePriceObservation(v.payload);
-    if (!o) continue;
-    const isNew = repo.recordObservation({
-      publisher: change.owner,
-      namespace: change.namespace,
-      schemaId: v.schemaId,
-      symbol: o.symbol,
-      marketId: o.marketId,
-      priceScaled: BigInt(o.price),
-      ts: o.ts,
-      seq: o.seq,
-      source: o.source,
-      commitCid: change.commitCid,
-    });
-    if (isNew) inserted++;
+    const where = { publisher: change.owner, namespace: change.namespace, commitCid: change.commitCid };
+    if (await recordVertex(repo, v, where)) inserted++;
   }
   return inserted;
 }
@@ -37,22 +54,7 @@ export async function backfill(
   const contents = await fangorn.inspectNamespace(namespace);
   let inserted = 0;
   for (const v of contents.vertices) {
-    if (v.schemaId !== PRICE_OBSERVATION_SCHEMA) continue;
-    const o = parsePriceObservation(v.payload);
-    if (!o) continue;
-    const isNew = repo.recordObservation({
-      publisher: owner,
-      namespace,
-      schemaId: v.schemaId,
-      symbol: o.symbol,
-      marketId: o.marketId,
-      priceScaled: BigInt(o.price),
-      ts: o.ts,
-      seq: o.seq,
-      source: o.source,
-      commitCid: v.cid,
-    });
-    if (isNew) inserted++;
+    if (await recordVertex(repo, v, { publisher: owner, namespace, commitCid: v.cid })) inserted++;
   }
   return inserted;
 }
@@ -83,7 +85,7 @@ export async function runIndexer(repo: Repo, fangorn: Fangorn, opts: IndexerOpti
     pollingInterval: opts.pollingInterval,
     signal: opts.signal,
   })) {
-    const n = recordChange(repo, change);
+    const n = await recordChange(repo, change);
     repo.setState(cursorKey, change.blockNumber.toString());
     repo.addActivity({
       ts: Math.floor(Date.now() / 1000),

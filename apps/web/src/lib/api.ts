@@ -13,6 +13,8 @@ export interface DataAsset {
   latestCommit: string;
   latestSeq: number | null;
   lastUpdated: number;
+  /** Records whose value a source signed and that passed verification. */
+  verifiedCount: number;
 }
 
 export interface Observation {
@@ -25,6 +27,15 @@ export interface Observation {
   seq: number;
   source: string;
   commitCid: string | null;
+  /** Source-signature check at ingest: true/false, null = not checked. */
+  verified: boolean | null;
+  verifyNote: string | null;
+  hasAttestation: boolean;
+}
+
+/** One observation with its raw source signatures, for checking in the browser. */
+export interface ObservationDetail extends Observation {
+  attestation: unknown;
 }
 
 export interface DeploymentRow {
@@ -42,6 +53,8 @@ export interface DeploymentRow {
   status: string;
   kind: string;
   created_at: number;
+  /** "redstone": fills priced by SignedPriceOracle. "test-feed": our old owner-set test prices. */
+  price_source?: "redstone" | "test-feed";
 }
 
 export interface Position {
@@ -131,6 +144,14 @@ export const useObservations = (symbol: string | undefined) => {
   });
 };
 
+export const useSignedPrices = () => {
+  const net = useNetwork();
+  return useQuery({ queryKey: ["signed-prices", net], queryFn: () => api<Observation[]>(withNet("/api/signed-prices", net)), ...opts });
+};
+
+export const fetchObservation = (symbol: string, seq: number, net: string) =>
+  api<ObservationDetail>(withNet(`/api/observations/${encodeURIComponent(symbol)}/${seq}`, net));
+
 export const useDeployments = () => {
   const net = useNetwork();
   return useQuery({ queryKey: ["deployments", net], queryFn: () => api<DeploymentRow[]>(withNet("/api/deployments", net)), ...opts });
@@ -174,22 +195,6 @@ export const useBacktest = (params: Record<string, number>) =>
     queryFn: () => api<BacktestResult>(`/api/backtest?${new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]))}`),
     staleTime: 60_000,
   });
-
-// Catalog deploy tally - global (not network-scoped). Seeded low in the UI; this
-// endpoint returns the real user-deploy count added on top, per agent id.
-export const useCatalogDeploys = () =>
-  useQuery({
-    queryKey: ["catalog-deploys"],
-    queryFn: () => api<Record<string, number>>("/api/catalog-deploys"),
-    staleTime: 5_000,
-    refetchInterval: 20_000,
-  });
-
-export async function incrementCatalogDeploy(id: string): Promise<{ id: string; count: number }> {
-  const res = await fetch(`/api/catalog-deploys/${encodeURIComponent(id)}`, { method: "POST" });
-  if (!res.ok) throw new Error(`increment ${id} → ${res.status}`);
-  return res.json() as Promise<{ id: string; count: number }>;
-}
 
 export const useEarnings = (owner: string | undefined) => {
   const net = useNetwork();

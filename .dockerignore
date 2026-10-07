@@ -29,3 +29,7 @@ contracts/artifacts
 .vscode
 
 # NOTE: .data/*.db IS kept on purpose - the API serves that on-chain data.
+
+# Marketing assets (videos, graphics) are not needed by the running app
+brand
+ops

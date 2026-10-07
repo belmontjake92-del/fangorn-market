@@ -4,6 +4,7 @@ import { Badge, Card, Loading, Mono, SectionTitle } from "../components/ui";
 import { agentKind } from "../lib/constants";
 import { pnlClass, shortHash, size, timeAgo, usd } from "../lib/format";
 import { useNetwork } from "../lib/prefs";
+import { PriceSourceBadge } from "../components/Provenance";
 
 // Explorer per chain. Paper fills have no transaction, so they get a badge instead.
 const EXPLORER: Record<string, string> = {
@@ -13,9 +14,11 @@ const EXPLORER: Record<string, string> = {
 const isRealHash = (h: string) => /^0x[0-9a-fA-F]{64}$/.test(h);
 
 const banner: Record<string, string> = {
-  trade: "Paper / simulated fills, settled on-chain against the oracle price. Not live capital.",
-  signal: "Non-trading agent - derives signals from the Grove and sells them via x402f. No positions.",
-  alert: "Non-trading agent - read-only market monitoring. Alerts appear in the activity feed.",
+  trade: "Paper fills, settled on-chain against the oracle price. Not live capital.",
+  signed:
+    "Paper fills, settled on-chain at prices signed by RedStone oracle nodes. The oracle contract rejects unsigned prices, so nobody (us included) can set the price by hand. Not live capital.",
+  signal: "Non-trading agent. Derives signals from the Grove and sells them via x402f. No positions.",
+  alert: "Non-trading agent. Read-only market monitoring. Alerts appear in the activity feed.",
 };
 
 export default function DeploymentDetail() {
@@ -38,13 +41,18 @@ export default function DeploymentDetail() {
             {d.market_symbol} · <Mono className="text-dim">{d.id.slice(0, 18)}…</Mono>
           </div>
         </div>
-        <Badge tone={(agentKind[d.kind ?? "trade"]?.tone ?? "public") as never}>
-          {agentKind[d.kind ?? "trade"]?.label ?? "Trading"}
-        </Badge>
+        <div className="flex items-center gap-1.5">
+          {(d.kind ?? "trade") === "trade" && <PriceSourceBadge source={d.price_source} />}
+          <Badge tone={(agentKind[d.kind ?? "trade"]?.tone ?? "public") as never}>
+            {agentKind[d.kind ?? "trade"]?.label ?? "Trading"}
+          </Badge>
+        </div>
       </div>
 
       <div className="mt-3 rounded-lg border border-cyan/30 bg-cyan/5 px-3 py-2 text-xs text-cyan">
-        {banner[d.kind ?? "trade"] ?? banner.trade}
+        {(d.kind ?? "trade") === "trade" && d.price_source === "redstone"
+          ? banner.signed
+          : (banner[d.kind ?? "trade"] ?? banner.trade)}
       </div>
 
       <div className="mt-6 grid gap-3 md:grid-cols-4">

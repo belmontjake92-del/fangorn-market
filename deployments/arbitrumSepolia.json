@@ -1,9 +1,17 @@
 {
   "network": "arbitrumSepolia",
   "chainId": 421614,
-  "priceOracle": "0x309180b85a4316d0c582cb1aa5f809866d90d38a",
+  "priceOracle": "0x879f1a7293119fde51b6c280a37175ef93a3d009",
   "settlementLedger": "0x76e33c415595550f30286114b4270fc3ef857303",
   "owner": "0xa6f07f90fb1defe9a3847870e5860d6c9017bb6d",
-  "maxStaleness": "3600",
-  "deployedAt": "2026-07-28T08:33:30.122Z"
+  "maxStaleness": "300",
+  "deployedAt": "2026-07-28T08:33:30.122Z",
+  "legacyPriceOracle": "0x309180b85a4316d0c582cb1aa5f809866d90d38a",
+  "signedPriceOracle": "0x879f1a7293119fde51b6c280a37175ef93a3d009",
+  "signedMarkets": {
+    "ETH/USD": "ETH",
+    "BTC/USD": "BTC",
+    "TSLA/USD": "TSLA"
+  },
+  "signedOracleDeployedAt": "2026-10-01T18:42:22.200Z"
 }

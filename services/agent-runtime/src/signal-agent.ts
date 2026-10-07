@@ -6,6 +6,18 @@ import { sellResource, type X402Config } from "@fangorn-market/x402pay";
 /** Schema for the confidence signal - same shape a trading agent consumes. */
 export const PREMIUM_SIGNAL_SCHEMA = "fangorn-market.premium-confidence/v1";
 
+/** Where a signal's input prices live in the Grove, and how many were source-signed. */
+export function signalInputs(rows: ReturnType<Repo["listObservations"]>) {
+  const seqs = rows.map((r) => r.seq);
+  return {
+    sources: [...new Set(rows.map((r) => `${r.publisher}/${r.namespace}`))],
+    fromSeq: seqs.length ? Math.min(...seqs) : null,
+    toSeq: seqs.length ? Math.max(...seqs) : null,
+    records: rows.length,
+    sourceSigned: rows.filter((r) => r.verified === true).length,
+  };
+}
+
 /**
  * A non-trading agent that PRODUCES intelligence. It reads price observations
  * from The Grove, derives a directional confidence signal, and publishes it as a
@@ -37,7 +49,8 @@ export class SignalAgent {
     const prices = rows.slice().reverse().map((r) => r.price);
     if (prices.length === 0) throw new Error(`No Grove observations for ${symbol}. Seed/index first.`);
 
-    const signal = deriveSignal(prices, { lookback: this.deps.lookback ?? 10 });
+    const lookback = this.deps.lookback ?? 10;
+    const signal = deriveSignal(prices, { lookback });
 
     const payload = {
       schema: PREMIUM_SIGNAL_SCHEMA,
@@ -47,6 +60,11 @@ export class SignalAgent {
       momentum: signal.momentum,
       producedBy: this.deps.agentName,
       recordsUsed: prices.length,
+      // Exactly which Grove records this was built from and how, so a buyer can
+      // fetch them, re-check each one's source signatures, rerun deriveSignal and
+      // get the same answer. The strategy is deterministic: same inputs, same output.
+      inputs: signalInputs(rows),
+      method: { fn: "deriveSignal", package: "@fangorn-market/trading", lookback },
       note: "Derived autonomously from Grove observations; only visible to paying agents.",
       issuedAt: new Date().toISOString(),
     };

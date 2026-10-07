@@ -84,6 +84,8 @@ export interface DataAsset {
   latestCommit: string; // commit CID
   latestSeq: number | null;
   lastUpdated: number; // unix seconds
+  /** Records whose value a source signed and that passed verification at ingest. */
+  verifiedCount: number;
 }
 
 /** An x402f paid/encrypted resource surfaced as a monetized Data Asset. */

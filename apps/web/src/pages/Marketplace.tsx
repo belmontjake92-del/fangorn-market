@@ -6,6 +6,7 @@ import { Sparkline } from "../components/Sparkline";
 import { CATEGORIES, RISK_LEVELS, type AgentState } from "../lib/catalog";
 import { useNetwork, useNetworkMeta, withNet } from "../lib/prefs";
 import { toNum } from "../lib/format";
+import { PriceSourceBadge } from "../components/Provenance";
 
 interface MarketAgent {
   id: string;
@@ -21,12 +22,12 @@ interface MarketAgent {
   perf: string;
   period: string;
   price: string;
-  deploys: number | null;
   rating: number | null;
   summary: string;
   accent: string;
   spark: number[];
   onchain: boolean;
+  priceSource?: "redstone" | "test-feed";
   realizedNum: number; // 1e6 units, for sorting
   fillCount: number;
   ddNum: number; // peak-to-trough cash drawdown, 1e6 units
@@ -74,17 +75,19 @@ function realToAgent(d: DeploymentRow, netLabel: string, detail?: DeploymentDeta
     perf,
     period: `${fills.length} fills · ${netLabel}`,
     price: kind === "signal" ? "0.001 USDC / read" : "Free",
-    deploys: null,
     rating: null,
     summary:
       kind === "signal"
         ? "Derives a confidence signal from The Grove and sells it via x402f."
         : kind === "alert"
           ? "Watches the market and raises alerts. Read-only - never trades."
-          : "Deterministic momentum agent settling simulated fills on-chain.",
+          : d.price_source === "redstone"
+            ? `Momentum agent on ${d.market_symbol}. Every fill settles on-chain at a price RedStone signed.`
+            : "Momentum agent from our early tests, priced by our own test feed.",
     accent: kind === "signal" ? "#d6a84a" : kind === "alert" ? "#9a8fd4" : "#6fa8c9",
     spark,
     onchain: true,
+    priceSource: kind === "trade" ? (d.price_source ?? "test-feed") : undefined,
     realizedNum: realized,
     fillCount: fills.length,
     ddNum: dd,
@@ -95,8 +98,7 @@ function Stars({ n }: { n: number }) {
   return <span className="text-amber">{"★".repeat(Math.round(n))}<span className="text-faint">{"★".repeat(5 - Math.round(n))}</span></span>;
 }
 
-function AgentCard({ a, extra }: { a: MarketAgent; extra: number }) {
-  const totalDeploys = a.deploys != null ? a.deploys + extra : null;
+function AgentCard({ a }: { a: MarketAgent }) {
   return (
     <div className="group flex flex-col rounded-xl border border-border-soft bg-surface p-4 transition-all hover:border-accent/30 hover:bg-surface-2">
       <Link to={a.href} className="flex flex-1 flex-col">
@@ -115,6 +117,7 @@ function AgentCard({ a, extra }: { a: MarketAgent; extra: number }) {
         </div>
         <div className="flex items-center gap-1.5">
           {a.onchain && <span className="rounded-full border border-accent/30 bg-accent/5 px-1.5 py-0.5 text-[9px] uppercase tracking-wide text-accent">on-chain</span>}
+          {a.priceSource && <PriceSourceBadge source={a.priceSource} />}
           <span className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${stateStyle[a.state]}`}>{a.state}</span>
         </div>
       </div>
@@ -139,7 +142,6 @@ function AgentCard({ a, extra }: { a: MarketAgent; extra: number }) {
       <div className="mt-3 flex items-center justify-between border-t border-border-soft pt-3">
         <span className="text-sm font-semibold text-fg">{a.price}</span>
         <div className="flex items-center gap-3 text-[11px] text-dim">
-          {totalDeploys != null && <span className="font-mono">{totalDeploys.toLocaleString()} deploys</span>}
           {a.rating != null && <Stars n={a.rating} />}
           <Link
             to={a.href}
@@ -227,7 +229,7 @@ export default function Marketplace() {
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             {filtered.map((a) => (
-              <AgentCard key={a.href + a.name} a={a} extra={0} />
+              <AgentCard key={a.href + a.name} a={a} />
             ))}
           </div>
           <p className="mt-6 text-center text-[11px] text-dim">Every agent listed here actually ran. Fills are settled on-chain on {netLabel} against the oracle price (paper, not live capital).</p>

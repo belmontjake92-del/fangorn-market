@@ -17,11 +17,19 @@ export function openDb(path = ":memory:"): DatabaseSync {
   if (path !== ":memory:") db.exec("PRAGMA journal_mode = WAL;");
   db.exec("PRAGMA foreign_keys = ON;");
   db.exec(SCHEMA_SQL);
-  // Lightweight migration for DBs created before `kind` existed.
-  try {
-    db.exec("ALTER TABLE deployments ADD COLUMN kind TEXT NOT NULL DEFAULT 'trade'");
-  } catch {
-    /* column already exists */
+  // Lightweight migrations for DBs created before these columns existed.
+  for (const sql of [
+    "ALTER TABLE deployments ADD COLUMN kind TEXT NOT NULL DEFAULT 'trade'",
+    "ALTER TABLE observations ADD COLUMN attestation TEXT",
+    "ALTER TABLE observations ADD COLUMN verified INTEGER",
+    "ALTER TABLE observations ADD COLUMN verify_note TEXT",
+    "ALTER TABLE data_assets ADD COLUMN verified_count INTEGER NOT NULL DEFAULT 0",
+  ]) {
+    try {
+      db.exec(sql);
+    } catch {
+      /* column already exists */
+    }
   }
   return db;
 }
@@ -37,6 +45,11 @@ export interface ObservationInput {
   seq: number;
   source: string;
   commitCid?: string;
+  /** Source signatures as JSON (v2 observations), stored verbatim for re-checking. */
+  attestation?: string | null;
+  /** Result of verifyObservation at ingest: true/false, null = not checked. */
+  verified?: boolean | null;
+  verifyNote?: string | null;
 }
 
 export interface ObservationRow {
@@ -49,7 +62,18 @@ export interface ObservationRow {
   seq: number;
   source: string;
   commitCid: string | null;
+  verified: boolean | null;
+  verifyNote: string | null;
+  hasAttestation: boolean;
 }
+
+/** One observation with its raw source signatures, for independent re-checking. */
+export interface ObservationDetail extends ObservationRow {
+  attestation: unknown;
+}
+
+const OBSERVATION_COLUMNS = `publisher, namespace, symbol, market_id, price, ts, seq, source, commit_cid,
+  verified, verify_note, attestation IS NOT NULL AS has_attestation`;
 
 const b = (v: bigint): string => v.toString();
 
@@ -75,8 +99,8 @@ export class Repo {
     const res = this.db
       .prepare(
         `INSERT OR IGNORE INTO observations
-         (publisher, namespace, symbol, market_id, price, ts, seq, source, commit_cid)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (publisher, namespace, symbol, market_id, price, ts, seq, source, commit_cid, attestation, verified, verify_note)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         o.publisher,
@@ -88,29 +112,34 @@ export class Repo {
         o.seq,
         o.source,
         o.commitCid ?? null,
+        o.attestation ?? null,
+        o.verified === undefined || o.verified === null ? null : o.verified ? 1 : 0,
+        o.verifyNote ?? null,
       );
     if (res.changes === 0) return false;
 
+    const verifiedInc = o.verified ? 1 : 0;
     this.db
       .prepare(
         `INSERT INTO data_assets
-           (publisher, namespace, schema_id, symbol, record_count, latest_commit, latest_seq, last_updated)
-         VALUES (?, ?, ?, ?, 1, ?, ?, ?)
+           (publisher, namespace, schema_id, symbol, record_count, latest_commit, latest_seq, last_updated, verified_count)
+         VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?)
          ON CONFLICT (publisher, namespace, schema_id) DO UPDATE SET
            record_count = record_count + 1,
+           verified_count = data_assets.verified_count + excluded.verified_count,
            symbol       = COALESCE(data_assets.symbol, excluded.symbol),
            latest_commit = excluded.latest_commit,
            latest_seq    = MAX(COALESCE(data_assets.latest_seq, 0), excluded.latest_seq),
            last_updated  = MAX(data_assets.last_updated, excluded.last_updated)`,
       )
-      .run(o.publisher, o.namespace, o.schemaId, o.symbol, o.commitCid ?? null, o.seq, o.ts);
+      .run(o.publisher, o.namespace, o.schemaId, o.symbol, o.commitCid ?? null, o.seq, o.ts, verifiedInc);
     return true;
   }
 
   listDataAssets(): DataAsset[] {
     const rows = this.db
       .prepare(
-        `SELECT publisher, namespace, schema_id, symbol, record_count, latest_commit, latest_seq, last_updated
+        `SELECT publisher, namespace, schema_id, symbol, record_count, latest_commit, latest_seq, last_updated, verified_count
          FROM data_assets ORDER BY last_updated DESC`,
       )
       .all() as Record<string, unknown>[];
@@ -120,7 +149,7 @@ export class Repo {
   getDataAsset(publisher: string, namespace: string, schemaId: string): DataAsset | null {
     const row = this.db
       .prepare(
-        `SELECT publisher, namespace, schema_id, symbol, record_count, latest_commit, latest_seq, last_updated
+        `SELECT publisher, namespace, schema_id, symbol, record_count, latest_commit, latest_seq, last_updated, verified_count
          FROM data_assets WHERE publisher = ? AND namespace = ? AND schema_id = ?`,
       )
       .get(publisher, namespace, schemaId) as Record<string, unknown> | undefined;
@@ -129,22 +158,61 @@ export class Repo {
 
   listObservations(symbol: string, limit = 500): ObservationRow[] {
     const rows = this.db
-      .prepare(
-        `SELECT publisher, namespace, symbol, market_id, price, ts, seq, source, commit_cid
-         FROM observations WHERE symbol = ? ORDER BY seq DESC LIMIT ?`,
-      )
+      .prepare(`SELECT ${OBSERVATION_COLUMNS} FROM observations WHERE symbol = ? ORDER BY seq DESC LIMIT ?`)
       .all(symbol, limit) as Record<string, unknown>[];
     return rows.map(rowToObservation);
   }
 
   latestObservation(symbol: string): ObservationRow | null {
     const row = this.db
-      .prepare(
-        `SELECT publisher, namespace, symbol, market_id, price, ts, seq, source, commit_cid
-         FROM observations WHERE symbol = ? ORDER BY seq DESC LIMIT 1`,
-      )
+      .prepare(`SELECT ${OBSERVATION_COLUMNS} FROM observations WHERE symbol = ? ORDER BY seq DESC LIMIT 1`)
       .get(symbol) as Record<string, unknown> | undefined;
     return row ? rowToObservation(row) : null;
+  }
+
+  /** One observation with its raw source signatures (null if unknown). */
+  getObservation(symbol: string, seq: number): ObservationDetail | null {
+    const row = this.db
+      .prepare(`SELECT ${OBSERVATION_COLUMNS}, attestation FROM observations WHERE symbol = ? AND seq = ? LIMIT 1`)
+      .get(symbol, seq) as Record<string, unknown> | undefined;
+    if (!row) return null;
+    const raw = row.attestation as string | null;
+    return { ...rowToObservation(row), attestation: raw ? (JSON.parse(raw) as unknown) : null };
+  }
+
+  /** Signed observations recorded locally but not yet committed to the Grove, oldest first. */
+  unpublishedObservations(publisher: string, namespace: string, symbol: string): ObservationDetail[] {
+    const rows = this.db
+      .prepare(
+        `SELECT ${OBSERVATION_COLUMNS}, attestation FROM observations
+         WHERE publisher = ? AND namespace = ? AND symbol = ? AND commit_cid IS NULL AND attestation IS NOT NULL
+         ORDER BY seq ASC`,
+      )
+      .all(publisher, namespace, symbol) as Record<string, unknown>[];
+    return rows.map((r) => ({ ...rowToObservation(r), attestation: JSON.parse(String(r.attestation)) as unknown }));
+  }
+
+  /** Record which Grove commit now holds these observations. */
+  markObservationsCommitted(publisher: string, namespace: string, symbol: string, seqs: number[], commitCid: string): void {
+    const stmt = this.db.prepare(
+      `UPDATE observations SET commit_cid = ? WHERE publisher = ? AND namespace = ? AND symbol = ? AND seq = ?`,
+    );
+    for (const seq of seqs) stmt.run(commitCid, publisher, namespace, symbol, seq);
+    this.db
+      .prepare(`UPDATE data_assets SET latest_commit = ? WHERE publisher = ? AND namespace = ? AND symbol = ?`)
+      .run(commitCid, publisher, namespace, symbol);
+  }
+
+  /** Latest source-verified observation per symbol, newest first. */
+  latestSignedObservations(limit = 20): ObservationRow[] {
+    const rows = this.db
+      .prepare(
+        `SELECT ${OBSERVATION_COLUMNS} FROM observations o
+         WHERE verified = 1 AND seq = (SELECT MAX(seq) FROM observations i WHERE i.symbol = o.symbol AND i.verified = 1)
+         ORDER BY ts DESC LIMIT ?`,
+      )
+      .all(limit) as Record<string, unknown>[];
+    return rows.map(rowToObservation);
   }
 
   // ───────────────────────── deployments & runtime ─────────────────────────
@@ -274,30 +342,6 @@ export class Repo {
     }));
   }
 
-  // ─────────────────────── catalog deploy tally ────────────────────────────
-
-  /** Real deploy counts per catalog agent id (id → count). */
-  catalogDeploys(): Record<string, number> {
-    const rows = this.db.prepare(`SELECT agent_id, count FROM catalog_deploys`).all() as Record<string, unknown>[];
-    const out: Record<string, number> = {};
-    for (const r of rows) out[String(r.agent_id)] = Number(r.count);
-    return out;
-  }
-
-  /** Increment (creating if needed) an agent's real deploy count; returns the new total. */
-  incrementCatalogDeploy(agentId: string): number {
-    this.db
-      .prepare(
-        `INSERT INTO catalog_deploys (agent_id, count) VALUES (?, 1)
-         ON CONFLICT (agent_id) DO UPDATE SET count = count + 1`,
-      )
-      .run(agentId);
-    const row = this.db.prepare(`SELECT count FROM catalog_deploys WHERE agent_id = ?`).get(agentId) as
-      | { count: number }
-      | undefined;
-    return row ? Number(row.count) : 0;
-  }
-
   // ─────────────────────── premium resources & earnings ────────────────────
 
   upsertResource(r: PremiumResource): void {
@@ -404,6 +448,7 @@ function rowToDataAsset(r: Record<string, unknown>): DataAsset {
     latestCommit: String(r.latest_commit ?? ""),
     latestSeq: r.latest_seq === null ? null : Number(r.latest_seq),
     lastUpdated: Number(r.last_updated),
+    verifiedCount: Number(r.verified_count ?? 0),
   };
 }
 
@@ -418,6 +463,9 @@ function rowToObservation(r: Record<string, unknown>): ObservationRow {
     seq: Number(r.seq),
     source: String(r.source),
     commitCid: (r.commit_cid as string | null) ?? null,
+    verified: r.verified === null || r.verified === undefined ? null : Number(r.verified) === 1,
+    verifyNote: (r.verify_note as string | null) ?? null,
+    hasAttestation: Number(r.has_attestation ?? 0) === 1,
   };
 }
 

@@ -2,7 +2,7 @@
   "name": "@fangorn-market/contracts",
   "version": "0.0.0",
   "private": true,
-  "description": "Fangorn Market onchain settlement - PriceOracle + SettlementLedger (Arbitrum Sepolia).",
+  "description": "Fangorn Market onchain settlement - SignedPriceOracle (RedStone-signed prices) + SettlementLedger, plus Grove, x402f and Stealth contracts.",
   "scripts": {
     "compile": "hardhat compile",
     "test": "hardhat test",
@@ -12,7 +12,9 @@
     "deploy:x402:robinhood": "hardhat run scripts/deploy-x402.ts --network robinhoodTestnet",
     "typecheck": "hardhat compile",
     "deploy:stealth:robinhood": "hardhat run scripts/deploy-stealth.ts --network robinhoodTestnet",
-    "deploy:stealth:local": "hardhat run scripts/deploy-stealth.ts --network localhost"
+    "deploy:stealth:local": "hardhat run scripts/deploy-stealth.ts --network localhost",
+    "deploy:signed:robinhood": "hardhat run scripts/deploy-signed-oracle.ts --network robinhoodTestnet",
+    "deploy:signed:sepolia": "hardhat run scripts/deploy-signed-oracle.ts --network arbitrumSepolia"
   },
   "devDependencies": {
     "@nomicfoundation/hardhat-toolbox-viem": "^3.0.0",
@@ -26,6 +28,7 @@
   },
   "dependencies": {
     "@openzeppelin/contracts": "^5.1.0",
+    "@redstone-finance/evm-connector": "0.9.0",
     "@semaphore-protocol/contracts": "^4.14.2",
     "@zk-kit/lean-imt.sol": "2.0.1",
     "poseidon-solidity": "0.0.5"

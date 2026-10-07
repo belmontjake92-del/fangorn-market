@@ -58,9 +58,17 @@ export class DeterministicAgent {
   private readonly premium?: PremiumBias;
 
   constructor(
-    private readonly deps: { chain: ChainContext; repo: Repo; config: DeploymentConfig; premium?: PremiumBias },
+    private readonly deps: {
+      chain: ChainContext;
+      repo: Repo;
+      config: DeploymentConfig;
+      premium?: PremiumBias;
+      /** Recent prices (oldest first) to refill the strategy window after a restart. */
+      warmup?: bigint[];
+    },
   ) {
     this.strategy = new ThresholdMomentum(deps.config.strategy);
+    for (const p of deps.warmup ?? []) this.strategy.observe(p);
     this.id = deps.config.id;
     this.marketId = deps.config.market.marketId;
     this.symbol = deps.config.market.symbol;

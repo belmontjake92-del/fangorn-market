@@ -1,31 +1,87 @@
-import { useDataAssets, useResources } from "../lib/api";
-import { Badge, Card, Loading, Mono, SectionTitle } from "../components/ui";
-import { shortAddr, shortHash, timeAgo, usdcMicro } from "../lib/format";
-
-const tx = (h: string) => `https://sepolia.arbiscan.io/tx/${h}`;
+import { useDataAssets, useResources, useSignedPrices } from "../lib/api";
+import { Badge, Card, Loading, SectionTitle } from "../components/ui";
+import { SignedShareBadge, VerifyInBrowser } from "../components/Provenance";
+import { EXPLORER, SIGNED_ORACLE } from "../lib/constants";
+import { shortAddr, shortHash, timeAgo, usd, usdcMicro } from "../lib/format";
+import { useNetwork } from "../lib/prefs";
 
 export default function Grove() {
+  const net = useNetwork();
   const assets = useDataAssets();
   const resources = useResources();
+  const signed = useSignedPrices();
+  const explorer = EXPLORER[net] ?? EXPLORER.arbitrum;
+  const tx = (h: string) => `${explorer}/tx/${h}`;
+  const oracle = SIGNED_ORACLE[net];
 
   return (
     <div className="mx-auto max-w-6xl">
       <h1 className="font-display text-3xl text-fg">The Grove</h1>
       <p className="mt-1 text-sm text-muted">
-        A connected graph of market intelligence - independently owned datasets, versioned and verifiable on Fangorn.
+        A connected graph of market intelligence: independently owned datasets, versioned and verifiable on Fangorn.
       </p>
 
       <div className="mt-8">
+        <SectionTitle
+          right={
+            oracle && (
+              <a
+                href={`${explorer}/address/${oracle}`}
+                target="_blank"
+                rel="noreferrer"
+                className="text-xs text-cyan hover:underline"
+              >
+                Oracle contract ↗
+              </a>
+            )
+          }
+        >
+          Signed prices
+        </SectionTitle>
+        <p className="mb-3 max-w-3xl text-xs leading-relaxed text-dim">
+          Every price here carries the signatures of the RedStone oracle nodes that produced it, stored in the Grove next
+          to the price. Our agents can only settle at prices like these, because the oracle contract rejects anything
+          unsigned. You can check the signatures yourself below.
+        </p>
+        {signed.isLoading ? (
+          <Loading />
+        ) : (
+          <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+            {(signed.data ?? []).map((o) => (
+              <Card key={`${o.symbol}-${o.seq}`} className="p-4">
+                <div className="flex items-center justify-between">
+                  <div className="font-medium text-fg">{o.symbol}</div>
+                  <SignedShareBadge verified={1} total={1} />
+                </div>
+                <div className="mt-2 text-2xl font-semibold text-fg">{usd(o.price)}</div>
+                <div className="mt-1 text-[11px] text-dim">
+                  signed {timeAgo(o.ts)} · record #{o.seq}
+                </div>
+                {o.verifyNote && <div className="mt-1 text-[11px] text-muted">{o.verifyNote}</div>}
+                <div className="mt-3">
+                  <VerifyInBrowser symbol={o.symbol} seq={o.seq} />
+                </div>
+              </Card>
+            ))}
+            {signed.data?.length === 0 && <div className="text-sm text-dim">No signed prices on this network yet.</div>}
+          </div>
+        )}
+      </div>
+
+      <div className="mt-10">
         <SectionTitle right={<span className="text-xs text-dim">Public / contributed</span>}>Data Assets</SectionTitle>
         {assets.isLoading ? (
           <Loading />
         ) : (
           <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
             {(assets.data ?? []).map((a) => (
-              <Card key={`${a.publisher}-${a.namespace}`} className="p-4">
-                <div className="flex items-center justify-between">
+              <Card key={`${a.publisher}-${a.namespace}-${a.schemaId}`} className="p-4">
+                <div className="flex items-center justify-between gap-2">
                   <div className="font-medium text-fg">{a.symbol ?? a.namespace}</div>
-                  <Badge tone="public">public</Badge>
+                  <div className="flex items-center gap-1.5">
+                    <SignedShareBadge verified={a.verifiedCount} total={a.recordCount} />
+                    <Badge tone="public">public</Badge>
+                  </div>
                 </div>
                 <div className="mt-1 font-mono text-[11px] text-dim">{a.namespace}</div>
                 <div className="mt-4 grid grid-cols-2 gap-2 text-xs">
@@ -33,6 +89,11 @@ export default function Grove() {
                   <KV k="Latest seq" v={a.latestSeq ?? "-"} />
                   <KV k="Publisher" v={shortAddr(a.publisher)} />
                   <KV k="Updated" v={timeAgo(a.lastUpdated)} />
+                </div>
+                <div className="mt-3 text-[11px] text-muted">
+                  {a.verifiedCount > 0
+                    ? `Source: RedStone. ${a.verifiedCount} of ${a.recordCount} records passed signature checks.`
+                    : "Source: publisher only. These are test prices with no source signature."}
                 </div>
                 <div className="mt-3 truncate border-t border-border-soft pt-2 font-mono text-[10px] text-faint">
                   commit {a.latestCommit.slice(0, 20)}…

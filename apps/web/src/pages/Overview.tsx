@@ -90,6 +90,7 @@ export default function Overview() {
       <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-2 border-y border-border-soft py-3 text-[11px] text-dim">
         {[
           "Versioned data provenance",
+          "Source-signed prices",
           "Programmable data access",
           "Built for Robinhood Chain",
           "Builder-owned intelligence",

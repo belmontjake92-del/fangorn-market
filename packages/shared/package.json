@@ -6,11 +6,15 @@
   "description": "Shared types, units, Grove conventions, contract ABIs, and deployment loading for Fangorn Market.",
   "main": "src/index.ts",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./provenance": "./src/provenance.ts",
+    "./abi": "./src/abi/index.ts"
   },
   "scripts": {
     "sync-abi": "node scripts/sync-abi.mjs",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --test --import tsx ./src/*.test.ts",
+    "capture:redstone": "node --import tsx scripts/capture-redstone-fixture.ts"
   },
   "dependencies": {
     "viem": "^2.47.1"

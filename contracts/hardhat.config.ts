@@ -32,7 +32,13 @@ const config: HardhatUserConfig = {
   networks: {
     // PoseidonT3 (Semaphore) exceeds 24 KB when compiled locally; live chains use
     // the canonical prebuilt copy via the CREATE2 proxy instead.
-    hardhat: { allowUnlimitedContractSize: true },
+    // Under `hardhat test` the clock starts before the captured RedStone fixture,
+    // so SignedPriceOracle tests can move it forward to when those prices were
+    // signed. A `hardhat node` keeps real time so live signed prices still work.
+    hardhat: {
+      allowUnlimitedContractSize: true,
+      ...(process.argv.includes("test") ? { initialDate: "2026-09-01T00:00:00Z" } : {}),
+    },
     arbitrumSepolia: {
       url: RPC_URL,
       chainId: 421614,

@@ -12,7 +12,7 @@ import {
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { arbitrumSepolia } from "viem/chains";
-import { PriceOracleAbi, SettlementLedgerAbi, type RiskLimits } from "@fangorn-market/shared";
+import { PriceOracleAbi, SettlementLedgerAbi, SignedPriceOracleAbi, type RiskLimits } from "@fangorn-market/shared";
 
 /** Local Hardhat network for the no-secrets end-to-end dry run. */
 export const localhostChain = defineChain({
@@ -144,6 +144,34 @@ export class ChainContext {
       }
     }
     throw lastErr;
+  }
+
+  /**
+   * Push a RedStone-signed price to SignedPriceOracle. The signed packages ride
+   * in the calldata suffix and the contract re-verifies them, so this needs no
+   * special role: any funded key could send the same update.
+   */
+  async updateSignedPrice(marketId: Hex, redstonePayload: Hex): Promise<Hex> {
+    const hash = await this.walletClient.writeContract({
+      address: this.oracle,
+      abi: SignedPriceOracleAbi,
+      functionName: "updatePrice",
+      args: [marketId],
+      dataSuffix: redstonePayload,
+      account: this.account,
+      chain: this.chain,
+    });
+    return this.send(hash);
+  }
+
+  async getSignedPrice(marketId: Hex): Promise<{ price: bigint; updatedAt: bigint; sourceTimestampMs: bigint }> {
+    const [price, updatedAt, sourceTimestampMs] = (await this.publicClient.readContract({
+      address: this.oracle,
+      abi: SignedPriceOracleAbi,
+      functionName: "getSignedPrice",
+      args: [marketId],
+    })) as [bigint, bigint, bigint];
+    return { price, updatedAt, sourceTimestampMs };
   }
 
   async getPrice(marketId: Hex): Promise<{ price: bigint; updatedAt: bigint }> {

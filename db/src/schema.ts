@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS data_assets (
   latest_commit TEXT,
   latest_seq    INTEGER,
   last_updated  INTEGER NOT NULL DEFAULT 0,
+  verified_count INTEGER NOT NULL DEFAULT 0, -- records whose source signature verified
   PRIMARY KEY (publisher, namespace, schema_id)
 );
 
@@ -32,6 +33,9 @@ CREATE TABLE IF NOT EXISTS observations (
   seq         INTEGER NOT NULL,    -- monotonic per market
   source      TEXT NOT NULL,
   commit_cid  TEXT,
+  attestation TEXT,                -- source signatures (JSON), v2 observations
+  verified    INTEGER,             -- 1/0 from verifyObservation at ingest, NULL = unchecked
+  verify_note TEXT,
   PRIMARY KEY (publisher, namespace, symbol, seq)
 );
 CREATE INDEX IF NOT EXISTS idx_observations_symbol_seq ON observations (symbol, seq);
@@ -130,10 +134,4 @@ CREATE TABLE IF NOT EXISTS purchases (
 );
 CREATE INDEX IF NOT EXISTS idx_purchases_owner ON purchases (owner, id);
 
--- Real deploy tally per catalog agent. Seeded low in the UI; this counts actual
--- user deploys on top, so the number grows only when someone really deploys.
-CREATE TABLE IF NOT EXISTS catalog_deploys (
-  agent_id TEXT PRIMARY KEY,
-  count    INTEGER NOT NULL DEFAULT 0
-);
 `;

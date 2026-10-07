@@ -1,5 +1,5 @@
 import type { Fangorn } from "@fangorn-network/sdk";
-import { buildPriceObservation } from "@fangorn-market/shared";
+import { buildPriceObservation, type PriceObservationPayload } from "@fangorn-market/shared";
 
 export interface ObservationInput {
   symbol: string;
@@ -51,6 +51,29 @@ export async function publishObservations(
     return { id: `${o.symbol}-${o.seq}`, tag: schemaId, payload };
   });
 
+  const result = await fangorn.uploadBatch(namespace, vertices, []);
+  return {
+    commitCid: String(result.commitCid),
+    txHash: String(result.txHash),
+    count: vertices.length,
+  };
+}
+
+/**
+ * Publish already-built observations (e.g. v2 signed prices from
+ * `buildSignedPriceObservation`) as one CAR upload + commit + push. The payload,
+ * source signatures included, is stored as-is so any reader can re-check it.
+ */
+export async function publishBuiltObservations(
+  fangorn: Fangorn,
+  namespace: string,
+  observations: { schemaId: string; payload: PriceObservationPayload }[],
+): Promise<{ commitCid: string; txHash: string; count: number }> {
+  const vertices = observations.map(({ schemaId, payload }) => ({
+    id: `${payload.symbol.replace(/[^A-Za-z0-9]+/g, "-")}-${payload.seq}`,
+    tag: schemaId,
+    payload,
+  }));
   const result = await fangorn.uploadBatch(namespace, vertices, []);
   return {
     commitCid: String(result.commitCid),

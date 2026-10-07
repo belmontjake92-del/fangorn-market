@@ -2,8 +2,18 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import express, { type Express, type Request, type Response } from "express";
 import type { Repo } from "@fangorn-market/db";
+import { SIGNED_MARKETS } from "@fangorn-market/shared";
 import { sendJson } from "./serialize.js";
 import { parseBacktestParams, runBacktest } from "./backtest.js";
+
+/**
+ * Where an agent's fill prices come from. Signed markets settle against
+ * SignedPriceOracle, which only accepts RedStone-signed prices; any other market
+ * was priced by our own test feed through the old owner-set oracle.
+ */
+function withPriceSource(d: Record<string, unknown>): Record<string, unknown> {
+  return { ...d, price_source: SIGNED_MARKETS[String(d.market_symbol)] ? "redstone" : "test-feed" };
+}
 
 /** Resolve the repo for a request's `?network=` (arbitrum | robinhood). */
 export type RepoFor = (network: string) => Repo;
@@ -35,15 +45,24 @@ export function createServer(repoFor: RepoFor, webDist?: string): Express {
   app.get("/api/observations/:symbol", (req, res) =>
     sendJson(res, repo(req).listObservations(String(req.params.symbol), Math.min(Number(req.query.limit ?? 500), 5000))),
   );
+  // One observation with its raw source signatures, so anyone can re-check it
+  // themselves (the web app does this in the browser).
+  app.get("/api/observations/:symbol/:seq", (req, res) => {
+    const o = repo(req).getObservation(String(req.params.symbol), Number(req.params.seq));
+    if (!o) return sendJson(res, { error: "not found" }, 404);
+    sendJson(res, o);
+  });
+  // Latest source-verified price per market.
+  app.get("/api/signed-prices", (req, res) => sendJson(res, repo(req).latestSignedObservations()));
 
   // ── Marketplace ──────────────────────────────────────────────────────────
-  app.get("/api/deployments", (req, res) => sendJson(res, repo(req).listDeployments()));
+  app.get("/api/deployments", (req, res) => sendJson(res, repo(req).listDeployments().map(withPriceSource)));
   app.get("/api/deployments/:id", (req: Request, res: Response) => {
     const id = String(req.params.id);
     const r = repo(req);
     const deployment = r.getDeployment(id);
     if (!deployment) return sendJson(res, { error: "not found" }, 404);
-    sendJson(res, { deployment, positions: r.getPositions(id), fills: r.listFills(id, 50) });
+    sendJson(res, { deployment: withPriceSource(deployment), positions: r.getPositions(id), fills: r.listFills(id, 50) });
   });
   app.get("/api/deployments/:id/positions", (req, res) => sendJson(res, repo(req).getPositions(String(req.params.id))));
   app.get("/api/deployments/:id/fills", (req, res) =>
@@ -65,14 +84,6 @@ export function createServer(repoFor: RepoFor, webDist?: string): Express {
 
   // ── Activity ─────────────────────────────────────────────────────────────
   app.get("/api/activity", (req, res) => sendJson(res, repo(req).listActivity(Math.min(Number(req.query.limit ?? 100), 1000))));
-
-  // ── Catalog deploy tally (global, not network-scoped) ────────────────────
-  // Seeded low in the UI; this counts real user deploys on top.
-  app.get("/api/catalog-deploys", (_req, res) => sendJson(res, repoFor("arbitrum").catalogDeploys()));
-  app.post("/api/catalog-deploys/:id", (req, res) => {
-    const id = String(req.params.id).slice(0, 64);
-    sendJson(res, { id, count: repoFor("arbitrum").incrementCatalogDeploy(id) });
-  });
 
   // ── Static frontend (production) ─────────────────────────────────────────
   // Serve the built SPA and fall back to index.html for client-side routes,

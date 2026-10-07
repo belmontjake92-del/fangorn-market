@@ -1,6 +1,6 @@
 import type { Repo } from "@fangorn-market/db";
 import { ThresholdMomentum, applyFill, notional, unrealizedPnl } from "@fangorn-market/trading";
-import { SCALE } from "@fangorn-market/shared";
+import { SCALE, SIGNED_MARKETS } from "@fangorn-market/shared";
 import type { RepoFor } from "./server.js";
 
 // Always-on paper worker. Every tick it advances a synthetic price for each
@@ -26,7 +26,9 @@ const lastPrice = new Map<string, bigint>();
 function tickNetwork(repo: Repo, network: string): void {
   const deployments = repo
     .listDeployments()
-    .filter((d) => (String(d.kind ?? "trade") === "trade") && String(d.status) !== "paused");
+    .filter((d) => (String(d.kind ?? "trade") === "trade") && String(d.status) !== "paused")
+    // Signed markets are only ever priced by RedStone signatures, never by a random walk.
+    .filter((d) => !SIGNED_MARKETS[String(d.market_symbol)]);
   if (deployments.length === 0) return;
 
   // 1) advance and record a price for each distinct market
