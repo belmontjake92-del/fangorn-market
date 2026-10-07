@@ -158,6 +158,7 @@ export class DeterministicAgent {
       ts,
       kind: "fill",
       deploymentId: this.id,
+      txHash,
       message: `Filled ${this.fmtDelta(delta)} ${this.symbol} @ ${formatUsd(fill.price)} (realized ${formatUsd(fill.realizedPnl)})`,
     });
 

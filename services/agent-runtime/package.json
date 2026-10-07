@@ -21,7 +21,8 @@
     "x402:rh": "node --env-file=../../.env --import tsx src/scripts/x402-rh-demo.ts",
     "typecheck": "tsc --noEmit",
     "x402:rh:stealth": "node --env-file=../../.env --import tsx src/scripts/x402-rh-stealth-demo.ts",
-    "run:signed-agent": "node --env-file=../../.env --import tsx src/scripts/run-signed-agent.ts"
+    "run:signed-agent": "node --env-file=../../.env --import tsx src/scripts/run-signed-agent.ts",
+    "backfill:activity-tx": "node --env-file=../../.env --import tsx src/scripts/backfill-activity-tx.ts"
   },
   "dependencies": {
     "@fangorn-market/db": "workspace:*",

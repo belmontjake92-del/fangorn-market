@@ -95,6 +95,7 @@ export class SignalAgent {
     repo.addActivity({
       ts: now,
       kind: "resource-published",
+      txHash: sold.txHash,
       message: `${this.deps.agentName} published a ${signal.bias} signal (confidence ${signal.confidence}) derived from ${prices.length} Grove records`,
     });
 

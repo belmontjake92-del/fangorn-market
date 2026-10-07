@@ -129,4 +129,6 @@ export interface ActivityEvent {
     | "alert";
   deploymentId?: Hex;
   message: string;
+  /** On-chain transaction behind this event, so anyone can look it up on a block explorer. */
+  txHash?: Hex;
 }

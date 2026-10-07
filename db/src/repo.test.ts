@@ -95,3 +95,30 @@ test("stores deployments, positions, fills and activity", () => {
   repo.setState("lastBlock", "42");
   assert.equal(repo.getState("lastBlock"), "42");
 });
+
+test("activity carries tx hashes, and past rows can be linked to theirs", () => {
+  const repo = Repo.open();
+  const tx = `0x${"ab".repeat(32)}` as Hex;
+  const dep = `0x${"01".repeat(32)}` as Hex;
+
+  repo.addActivity({ ts: 100, kind: "observation", message: "signed price", txHash: tx });
+  assert.equal(repo.listActivity(1)[0]!.txHash, tx);
+
+  // A row written before hashes were stored gets linked exactly once.
+  repo.addActivity({ ts: 200, kind: "observation", message: "older signed price" });
+  assert.equal(repo.attachActivityTx("observation", 200, tx), true);
+  assert.equal(repo.attachActivityTx("observation", 200, tx), false);
+
+  // Fill activity picks up the hash from the fills table; paper fills stay unlinked.
+  for (const [ts, hash] of [[300, tx], [400, "paper"]] as const) {
+    repo.insertFill({
+      deploymentId: dep, marketId: dep, symbol: "ETH/USD", sizeDelta: 1n, price: 1n, newSize: 1n,
+      newEntryPrice: 1n, realizedPnl: 0n, cashAfter: 1n, txHash: hash as Hex, ts,
+    });
+    repo.addActivity({ ts, kind: "fill", deploymentId: dep, message: `fill at ${ts}` });
+  }
+  assert.deepEqual(repo.backfillActivityTxFromTables(), { fills: 1, resources: 0 });
+  const byTs = new Map(repo.listActivity(10).map((e) => [e.ts, e.txHash]));
+  assert.equal(byTs.get(300), tx);
+  assert.equal(byTs.get(400), undefined);
+});

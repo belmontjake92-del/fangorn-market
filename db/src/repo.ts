@@ -24,6 +24,7 @@ export function openDb(path = ":memory:"): DatabaseSync {
     "ALTER TABLE observations ADD COLUMN verified INTEGER",
     "ALTER TABLE observations ADD COLUMN verify_note TEXT",
     "ALTER TABLE data_assets ADD COLUMN verified_count INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE activity ADD COLUMN tx_hash TEXT",
   ]) {
     try {
       db.exec(sql);
@@ -354,19 +355,59 @@ export class Repo {
 
   addActivity(ev: ActivityEvent): void {
     this.db
-      .prepare(`INSERT INTO activity (ts, kind, deployment_id, message) VALUES (?, ?, ?, ?)`)
-      .run(ev.ts, ev.kind, ev.deploymentId ?? null, ev.message);
+      .prepare(`INSERT INTO activity (ts, kind, deployment_id, message, tx_hash) VALUES (?, ?, ?, ?, ?)`)
+      .run(ev.ts, ev.kind, ev.deploymentId ?? null, ev.message, ev.txHash ?? null);
+  }
+
+  /**
+   * Attach a transaction hash to an existing activity row that doesn't have one
+   * yet (matched by kind and time, plus deployment for fills). Returns true if
+   * a row was updated.
+   */
+  attachActivityTx(kind: string, ts: number, txHash: string, deploymentId?: string): boolean {
+    const res = this.db
+      .prepare(
+        `UPDATE activity SET tx_hash = ? WHERE id = (
+           SELECT id FROM activity WHERE kind = ? AND ts = ? AND tx_hash IS NULL
+             AND (? IS NULL OR deployment_id = ?) ORDER BY id LIMIT 1)`,
+      )
+      .run(txHash, kind, ts, deploymentId ?? null, deploymentId ?? null);
+    return res.changes > 0;
+  }
+
+  /** Fill in tx hashes for fill and signal-published activity from the tables that already hold them. */
+  backfillActivityTxFromTables(): { fills: number; resources: number } {
+    const fills = this.db
+      .prepare(
+        `UPDATE activity SET tx_hash = (
+           SELECT f.tx_hash FROM fills f WHERE f.deployment_id = activity.deployment_id AND f.ts = activity.ts
+             AND f.tx_hash LIKE '0x%' AND length(f.tx_hash) = 66 ORDER BY f.id LIMIT 1)
+         WHERE kind = 'fill' AND tx_hash IS NULL AND EXISTS (
+           SELECT 1 FROM fills f WHERE f.deployment_id = activity.deployment_id AND f.ts = activity.ts
+             AND f.tx_hash LIKE '0x%' AND length(f.tx_hash) = 66)`,
+      )
+      .run().changes;
+    const resources = this.db
+      .prepare(
+        `UPDATE activity SET tx_hash = (
+           SELECT r.create_tx FROM resources r WHERE r.created_at = activity.ts AND r.create_tx LIKE '0x%' LIMIT 1)
+         WHERE kind = 'resource-published' AND tx_hash IS NULL AND EXISTS (
+           SELECT 1 FROM resources r WHERE r.created_at = activity.ts AND r.create_tx LIKE '0x%')`,
+      )
+      .run().changes;
+    return { fills: Number(fills), resources: Number(resources) };
   }
 
   listActivity(limit = 100): ActivityEvent[] {
     const rows = this.db
-      .prepare(`SELECT ts, kind, deployment_id, message FROM activity ORDER BY id DESC LIMIT ?`)
+      .prepare(`SELECT ts, kind, deployment_id, message, tx_hash FROM activity ORDER BY id DESC LIMIT ?`)
       .all(limit) as Record<string, unknown>[];
     return rows.map((r) => ({
       ts: Number(r.ts),
       kind: r.kind as ActivityEvent["kind"],
       deploymentId: (r.deployment_id as Hex) ?? undefined,
       message: String(r.message),
+      ...(r.tx_hash ? { txHash: r.tx_hash as Hex } : {}),
     }));
   }
 

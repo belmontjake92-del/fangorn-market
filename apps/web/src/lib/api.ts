@@ -87,6 +87,8 @@ export interface ActivityEvent {
   kind: string;
   deploymentId?: string;
   message: string;
+  /** On-chain transaction behind the event, when there is one. */
+  txHash?: string;
 }
 
 export interface Resource {

@@ -99,7 +99,8 @@ CREATE TABLE IF NOT EXISTS activity (
   ts             INTEGER NOT NULL,
   kind           TEXT NOT NULL,
   deployment_id  TEXT,
-  message        TEXT NOT NULL
+  message        TEXT NOT NULL,
+  tx_hash        TEXT              -- on-chain transaction behind this event, if any
 );
 CREATE INDEX IF NOT EXISTS idx_activity_ts ON activity (id DESC);
 

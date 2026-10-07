@@ -5,6 +5,7 @@ import { Badge, Card, Loading, SectionTitle, Stat } from "../components/ui";
 import { PLATFORM_OWNER, agentKind, kindLabel } from "../lib/constants";
 import { useNetworkMeta } from "../lib/prefs";
 import { timeAgo, usdcMicro } from "../lib/format";
+import { TxLink } from "../components/TxLink";
 
 export default function Overview() {
   const { address } = useAccount();
@@ -161,7 +162,10 @@ export default function Overview() {
                 <span className="mt-0.5 text-[10px] uppercase tracking-wide text-dim">{kindLabel[e.kind] ?? e.kind}</span>
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-xs text-muted">{e.message}</div>
-                  <div className="text-[10px] text-faint">{timeAgo(e.ts)}</div>
+                  <div className="flex items-center gap-2 text-[10px] text-faint">
+                    {timeAgo(e.ts)}
+                    <TxLink hash={e.txHash} label="tx" />
+                  </div>
                 </div>
               </div>
             ))}

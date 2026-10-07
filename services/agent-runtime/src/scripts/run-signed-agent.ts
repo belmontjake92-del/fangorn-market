@@ -155,6 +155,12 @@ async function main() {
     );
     const res = await publishBuiltObservations(fangorn, namespace, built);
     repo.markObservationsCommitted(chain.address, namespace, SYMBOL, rows.map((o) => o.seq), res.commitCid);
+    repo.addActivity({
+      ts: Math.floor(Date.now() / 1000),
+      kind: "commit-indexed",
+      txHash: res.txHash as Hex,
+      message: `Committed ${res.count} signed ${SYMBOL} prices to the Grove (${res.commitCid.slice(0, 12)}…)`,
+    });
     console.log(`  Grove: committed ${res.count} signed prices (tx ${short(res.txHash)})`);
   };
   await publish(PUBLISH_EVERY);
@@ -193,6 +199,7 @@ async function main() {
           repo.addActivity({
             ts,
             kind: "observation",
+            txHash: tx,
             message: `${SYMBOL} ${formatUsd(price)} signed by ${check.signers.length} RedStone nodes, verified on-chain`,
           });
 

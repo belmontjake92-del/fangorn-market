@@ -54,7 +54,6 @@ const robinhoodTestnet = defineChain({
 });
 
 const symbolByMarketId = new Map(Object.keys(SIGNED_MARKETS).map((s) => [marketId(s).toLowerCase(), s]));
-const short = (h: string) => `${h.slice(0, 10)}…`;
 const fmtSize = (v: bigint) => `${v > 0n ? "+" : ""}${Number(v) / 1e6}`;
 
 function targets(): Target[] {
@@ -107,7 +106,7 @@ class NetworkIndexer {
     if (saved) return BigInt(saved);
     const latest = this.repo.latestObservationTs(signedPriceNamespace());
     if (!latest) return this.t.fromBlock;
-    const from = await blockAtOrAfter(this.t.client, BigInt(latest - 900), this.t.fromBlock, head);
+    const from = await blockAtOrAfter(this.t.client, BigInt(latest - 3600), this.t.fromBlock, head);
     return from > this.t.fromBlock ? from : this.t.fromBlock;
   }
 
@@ -157,7 +156,11 @@ class NetworkIndexer {
     const symbol = symbolByMarketId.get(mid.toLowerCase());
     if (!symbol) return 0;
     const ts = Number(sourceTimestampMs / 1000n);
-    if (this.repo.hasObservationAt(symbol, ts)) return 0; // the agent (or a previous run) already recorded it
+    if (this.repo.hasObservationAt(symbol, ts)) {
+      // Already recorded (by the agent or a previous run): just make sure its activity links to the tx.
+      this.repo.attachActivityTx("observation", ts, log.transactionHash);
+      return 0;
+    }
 
     // The signatures travel in the transaction's calldata; recover and re-check them.
     const tx = await this.t.client.getTransaction({ hash: log.transactionHash });
@@ -186,6 +189,7 @@ class NetworkIndexer {
     this.repo.addActivity({
       ts,
       kind: "observation",
+      txHash: log.transactionHash,
       message: check.verified
         ? `${symbol} ${formatUsd(price)} signed by ${check.signers.length} RedStone nodes, verified on-chain`
         : `${symbol} ${formatUsd(price)} accepted by the oracle (signatures not re-checked)`,
@@ -211,7 +215,12 @@ class NetworkIndexer {
     if (!a.id || !a.marketId || a.sizeDelta === undefined || a.price === undefined || a.newSize === undefined) return 0;
     if (a.newEntryPrice === undefined || a.realizedPnl === undefined || a.cashAfter === undefined) return 0;
     const dep = this.repo.getDeployment(a.id);
-    if (!dep || this.repo.hasFillTx(a.id, log.transactionHash)) return 0;
+    if (!dep) return 0;
+    if (this.repo.hasFillTx(a.id, log.transactionHash)) {
+      const fill = this.repo.listFills(a.id, 500).find((f) => f.txHash === log.transactionHash);
+      if (fill) this.repo.attachActivityTx("fill", fill.ts, log.transactionHash, a.id);
+      return 0;
+    }
     const symbol = String(dep.market_symbol);
 
     let ts = this.blockTs.get(log.blockNumber);
@@ -248,7 +257,8 @@ class NetworkIndexer {
       ts,
       kind: "fill",
       deploymentId: a.id,
-      message: `Filled ${fmtSize(a.sizeDelta)} ${symbol} @ ${formatUsd(a.price)} (realized ${formatUsd(a.realizedPnl)}) tx ${short(log.transactionHash)}`,
+      txHash: log.transactionHash,
+      message: `Filled ${fmtSize(a.sizeDelta)} ${symbol} @ ${formatUsd(a.price)} (realized ${formatUsd(a.realizedPnl)})`,
     });
     return 1;
   }
