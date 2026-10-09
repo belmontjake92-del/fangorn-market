@@ -55,6 +55,8 @@ export interface DeploymentRow {
   created_at: number;
   /** "redstone": fills priced by SignedPriceOracle. "test-feed": our old owner-set test prices. */
   price_source?: "redstone" | "test-feed";
+  /** "uniswap": real test tokens swapped via an AgentVault. "ledger": paper fills on SettlementLedger. */
+  venue?: "uniswap" | "ledger";
 }
 
 export interface Position {

@@ -48,3 +48,14 @@ export const LEDGER: Record<string, `0x${string}`> = {
   arbitrum: "0x76e33c415595550f30286114b4270fc3ef857303",
   robinhood: "0x76e33c415595550f30286114b4270fc3ef857303",
 };
+
+/** Real-token spot trading (Robinhood testnet): tokens, Uniswap v3 pool and the Heartwood Spot vault. */
+export const SPOT: Record<string, { vault: string; pool: string; router: string; tWETH: string; tUSDC: string } | undefined> = {
+  robinhood: {
+    vault: "0xfabf7c39a64e0c507eb5e18ffb5a4eea68720a74",
+    pool: "0x760c74a93E60C663954b82478c056d17a6BA8455",
+    router: "0x583110f8cf9ee020ACFac1b87B958dD84D85338e",
+    tWETH: "0x63d7698425cda1c4a8b0e2948eb856419c85e001",
+    tUSDC: "0x99eb2bb8fbdd5c0d1ed8752b9b07edabc6ac8ce4",
+  },
+};

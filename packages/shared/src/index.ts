@@ -7,3 +7,6 @@ export * from "./provenance.js";
 export { PriceOracleAbi } from "./abi/PriceOracle.js";
 export { SettlementLedgerAbi } from "./abi/SettlementLedger.js";
 export { SignedPriceOracleAbi } from "./abi/SignedPriceOracle.js";
+export { AgentVaultAbi } from "./abi/AgentVault.js";
+export { TestTokenAbi } from "./abi/TestToken.js";
+export * from "./uniswap.js";

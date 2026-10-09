@@ -10,7 +10,7 @@ const artifacts = resolve(here, "../../../contracts/artifacts/contracts");
 const outDir = resolve(here, "../src/abi");
 mkdirSync(outDir, { recursive: true });
 
-const contracts = ["PriceOracle", "SignedPriceOracle", "SettlementLedger"];
+const contracts = ["PriceOracle", "SignedPriceOracle", "SettlementLedger", "AgentVault", "TestToken"];
 
 for (const name of contracts) {
   const artifactPath = resolve(artifacts, `${name}.sol/${name}.json`);

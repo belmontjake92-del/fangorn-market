@@ -6,13 +6,14 @@ import {
   SIGNED_PRICE_OBSERVATION_SCHEMA,
   attestationFromCalldata,
   buildSignedPriceObservation,
+  deploymentId,
   formatUsd,
   loadDeployment,
   marketId,
   signedPriceNamespace,
   verifyObservation,
 } from "@fangorn-market/shared";
-import { notional, unrealizedPnl } from "@fangorn-market/trading";
+import { applyFill, notional, unrealizedPnl } from "@fangorn-market/trading";
 import type { RepoFor } from "./server.js";
 
 /**
@@ -38,12 +39,19 @@ const POLL_MS = Number(process.env.CHAIN_INDEXER_POLL_MS ?? 60_000);
 const MAX_SPAN = 20_000n;
 const MIN_SPAN = 50n;
 
+const SWAPPED = parseAbiItem(
+  "event Swapped(bool buyBase, uint256 amountIn, uint256 amountOut, uint256 signedPrice, uint256 baseBalance, uint256 quoteBalance)",
+);
+const WEI_PER_UNIT = 10n ** 12n; // tWETH 1e18 -> our 1e6 size scale
+
 interface Target {
   network: "robinhood" | "arbitrum";
   client: PublicClient;
   oracle: Hex;
   ledger: Hex;
   fromBlock: bigint;
+  /** Agent vaults trading real test tokens on Uniswap: vault address -> deployment id. */
+  vaults: Map<string, Hex>;
 }
 
 const robinhoodTestnet = defineChain({
@@ -72,8 +80,16 @@ function targets(): Target[] {
       oracle: oracle.toLowerCase() as Hex,
       ledger: dep.settlementLedger.toLowerCase() as Hex,
       fromBlock: BigInt(String(dep.signedFromBlock)),
+      vaults: vaultsOf(dep.spot),
     });
   }
+  return out;
+}
+
+function vaultsOf(spot: unknown): Map<string, Hex> {
+  const out = new Map<string, Hex>();
+  const s = spot as { heartwoodVault?: string; heartwoodDeploymentKey?: string } | undefined;
+  if (s?.heartwoodVault && s.heartwoodDeploymentKey) out.set(s.heartwoodVault.toLowerCase(), deploymentId(s.heartwoodDeploymentKey));
   return out;
 }
 
@@ -119,8 +135,8 @@ class NetworkIndexer {
       let logs;
       try {
         logs = await this.t.client.getLogs({
-          address: [this.t.oracle, this.t.ledger],
-          events: [PRICE_UPDATED, FILL_SETTLED],
+          address: [this.t.oracle, this.t.ledger, ...([...this.t.vaults.keys()] as Hex[])],
+          events: [PRICE_UPDATED, FILL_SETTLED, SWAPPED],
           fromBlock: cursor,
           toBlock: to,
         });
@@ -138,6 +154,7 @@ class NetworkIndexer {
         const log = { ...l, blockNumber: l.blockNumber!, transactionHash: l.transactionHash! };
         if (log.eventName === "PriceUpdated" && log.address.toLowerCase() === this.t.oracle) added += await this.onPrice(log);
         if (log.eventName === "FillSettled" && log.address.toLowerCase() === this.t.ledger) added += await this.onFill(log);
+        if (log.eventName === "Swapped" && this.t.vaults.has(log.address.toLowerCase())) added += await this.onSwap(log);
       }
       cursor = to + 1n;
       this.cursor = cursor;
@@ -195,6 +212,61 @@ class NetworkIndexer {
         : `${symbol} ${formatUsd(price)} accepted by the oracle (signatures not re-checked)`,
     });
     return 1;
+  }
+
+  /** A vault swap of real test tokens on Uniswap: record it as a fill at the price actually paid. */
+  private async onSwap(log: {
+    address: Hex;
+    args: { buyBase?: boolean; amountIn?: bigint; amountOut?: bigint; signedPrice?: bigint; baseBalance?: bigint; quoteBalance?: bigint };
+    transactionHash: Hex;
+    blockNumber: bigint;
+  }): Promise<number> {
+    const a = log.args;
+    const id = this.t.vaults.get(log.address.toLowerCase());
+    if (!id || a.buyBase === undefined || !a.amountIn || !a.amountOut || !a.signedPrice) return 0;
+    if (a.baseBalance === undefined || a.quoteBalance === undefined) return 0;
+    const dep = this.repo.getDeployment(id);
+    if (!dep) return 0;
+    const ts = await this.blockTime(log.blockNumber);
+    if (this.repo.hasFillTx(id, log.transactionHash)) {
+      this.repo.attachActivityTx("fill", ts, log.transactionHash, id);
+      return 0;
+    }
+    const symbol = String(dep.market_symbol);
+    const mId = dep.market_id as Hex;
+    const baseMoved = a.buyBase ? a.amountOut : a.amountIn;
+    const quoteMoved = a.buyBase ? a.amountIn : a.amountOut;
+    const fillPrice = (quoteMoved * 10n ** 18n) / baseMoved;
+    const sizeDelta = (a.buyBase ? 1n : -1n) * (baseMoved / WEI_PER_UNIT);
+    const prev = this.repo.getPositions(id)[0];
+    const fill = applyFill(prev ? { size: prev.size, entry: prev.entryPrice } : { size: 0n, entry: 0n }, sizeDelta, fillPrice);
+    const newSize = a.baseBalance / WEI_PER_UNIT;
+    const entry = newSize === 0n ? 0n : fill.newEntry;
+    this.repo.insertFill({
+      deploymentId: id, marketId: mId, symbol, sizeDelta, price: fillPrice, newSize, newEntryPrice: entry,
+      realizedPnl: fill.realized, cashAfter: a.quoteBalance, txHash: log.transactionHash, ts,
+    });
+    this.repo.upsertPosition({
+      deploymentId: id, marketId: mId, symbol, size: newSize, entryPrice: entry, markPrice: a.signedPrice,
+      unrealizedPnl: unrealizedPnl({ size: newSize, entry }, a.signedPrice), notional: notional(newSize, a.signedPrice),
+    });
+    const eth = (Number(baseMoved) / 1e18).toFixed(4);
+    const usd = formatUsd(quoteMoved);
+    this.repo.addActivity({
+      ts, kind: "fill", deploymentId: id, txHash: log.transactionHash,
+      message: `${String(dep.agent_name ?? "Agent")} ${a.buyBase ? `swapped ${usd} tUSDC for ${eth} tWETH` : `swapped ${eth} tWETH for ${usd} tUSDC`} on Uniswap @ ${formatUsd(fillPrice)} (signed ${formatUsd(a.signedPrice)}, realized ${formatUsd(fill.realized)})`,
+    });
+    return 1;
+  }
+
+  private async blockTime(blockNumber: bigint): Promise<number> {
+    let ts = this.blockTs.get(blockNumber);
+    if (ts === undefined) {
+      ts = Number((await this.t.client.getBlock({ blockNumber })).timestamp);
+      this.blockTs.set(blockNumber, ts);
+      if (this.blockTs.size > 500) this.blockTs.clear();
+    }
+    return ts;
   }
 
   private async onFill(log: {

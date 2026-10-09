@@ -5,6 +5,7 @@ import { agentKind } from "../lib/constants";
 import { pnlClass, shortHash, size, timeAgo, usd } from "../lib/format";
 import { useNetwork } from "../lib/prefs";
 import { PriceSourceBadge } from "../components/Provenance";
+import { EXPLORER as CHAIN_EXPLORER, SPOT } from "../lib/constants";
 
 // Explorer per chain. Paper fills have no transaction, so they get a badge instead.
 const EXPLORER: Record<string, string> = {
@@ -17,6 +18,8 @@ const banner: Record<string, string> = {
   trade: "Paper fills, settled on-chain against the oracle price. Not live capital.",
   signed:
     "Paper fills, settled on-chain at prices signed by RedStone oracle nodes. The oracle contract rejects unsigned prices, so nobody (us included) can set the price by hand. Not live capital.",
+  spot:
+    "Real testnet tokens. This agent holds tWETH and tUSDC in its own vault and swaps them on a Uniswap v3 pool. The vault refuses any fill more than 1% worse than the RedStone-signed price, and only the owner can withdraw. Testnet tokens have no real value.",
   signal: "Non-trading agent. Derives signals from the Grove and sells them via x402f. No positions.",
   alert: "Non-trading agent. Read-only market monitoring. Alerts appear in the activity feed.",
 };
@@ -50,9 +53,20 @@ export default function DeploymentDetail() {
       </div>
 
       <div className="mt-3 rounded-lg border border-cyan/30 bg-cyan/5 px-3 py-2 text-xs text-cyan">
-        {(d.kind ?? "trade") === "trade" && d.price_source === "redstone"
-          ? banner.signed
-          : (banner[d.kind ?? "trade"] ?? banner.trade)}
+        {d.venue === "uniswap"
+          ? banner.spot
+          : (d.kind ?? "trade") === "trade" && d.price_source === "redstone"
+            ? banner.signed
+            : (banner[d.kind ?? "trade"] ?? banner.trade)}
+        {d.venue === "uniswap" && SPOT[net] && (
+          <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+            {([["Agent vault", SPOT[net]!.vault], ["Uniswap pool", SPOT[net]!.pool], ["tWETH", SPOT[net]!.tWETH], ["tUSDC", SPOT[net]!.tUSDC]] as const).map(([label, addr]) => (
+              <a key={label} href={`${CHAIN_EXPLORER[net]}/address/${addr}`} target="_blank" rel="noopener noreferrer" className="underline decoration-cyan/40 hover:decoration-cyan">
+                {label} ↗
+              </a>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="mt-6 grid gap-3 md:grid-cols-4">

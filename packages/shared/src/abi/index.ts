@@ -2,3 +2,5 @@
 export { PriceOracleAbi } from "./PriceOracle.js";
 export { SignedPriceOracleAbi } from "./SignedPriceOracle.js";
 export { SettlementLedgerAbi } from "./SettlementLedger.js";
+export { AgentVaultAbi } from "./AgentVault.js";
+export { TestTokenAbi } from "./TestToken.js";

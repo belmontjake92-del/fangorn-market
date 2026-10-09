@@ -40,6 +40,7 @@ import {
 } from "@fangorn-market/shared";
 import { ChainContext } from "../chain.js";
 import { DeterministicAgent } from "../agent.js";
+import { SpotAgent, rebalancePool, type SpotDeployment } from "../spot-agent.js";
 
 const NETWORK = process.env.NETWORK ?? "robinhood";
 const IS_RH = NETWORK === "robinhood";
@@ -63,6 +64,7 @@ async function main() {
   const dep = requireDeployment(DEPLOY_FILE) as ReturnType<typeof requireDeployment> & {
     signedPriceOracle?: Hex;
     dataRegistry?: Hex;
+    spot?: SpotDeployment;
   };
   if (!dep.signedPriceOracle) throw new Error(`No SignedPriceOracle on ${NETWORK}. Run deploy:signed first.`);
   const rpcUrl = IS_RH
@@ -143,6 +145,19 @@ async function main() {
     .reverse()
     .map((o) => o.price);
   const agent = new DeterministicAgent({ chain, repo, config, warmup });
+
+  // Real-token twin: same strategy, trading tWETH/tUSDC through its vault on the
+  // Uniswap v3 pool (Robinhood only, once deploy:spot has run).
+  const spot = SYMBOL === "ETH/USD" && process.env.SPOT !== "0" ? dep.spot : undefined;
+  const spotConfig: DeploymentConfig | undefined = spot && {
+    ...config,
+    id: deploymentId(`${deploymentKey}-spot`),
+    key: `${deploymentKey}-spot`,
+    agentName: "Heartwood Spot",
+    limits: { maxPositionNotional: usd(2000), dailyLossLimit: 0n },
+  };
+  if (spotConfig) repo.upsertDeployment(spotConfig, "live");
+  const spotAgent = spot && spotConfig ? new SpotAgent({ chain, repo, config: spotConfig, spot, warmup }) : undefined;
   let lastSignedMs = (repo.latestObservation(SYMBOL)?.ts ?? 0) * 1000;
   let fills = 0;
 
@@ -212,6 +227,20 @@ async function main() {
                 : "hold";
           if (r.action === "fill") fills++;
           console.log(`  tick ${i + 1}: ${formatUsd(price)} (${check.signers.length} signers, oracle tx ${short(tx)})  ${what}`);
+
+          if (spot && spotAgent) {
+            try {
+              const rb = await rebalancePool(chain, spot, price);
+              if (rb.moved) console.log(`    pool rebalanced from ${formatUsd(rb.before)} to the signed price (tx ${short(rb.tx!)})`);
+              const sr = await spotAgent.tick(price, ts);
+              if (sr.action === "swap") {
+                fills++;
+                console.log(`    SPOT swap ${sr.sizeDelta! > 0n ? "+" : ""}${unscaled(sr.sizeDelta!)} tWETH @ ${formatUsd(sr.fillPrice!)} realized ${formatUsd(sr.realizedPnl ?? 0n)} tx ${short(sr.txHash!)}`);
+              } else if (sr.action === "paused") console.log("    SPOT vault paused");
+            } catch (err) {
+              console.log(`    SPOT skipped (${(err instanceof Error ? err.message : String(err)).split("\n")[0]})`);
+            }
+          }
         }
       } catch (err) {
         console.log(`  tick ${i + 1}: skipped (${(err instanceof Error ? err.message : String(err)).split("\n")[0]})`);
@@ -225,6 +254,7 @@ async function main() {
     }
   } finally {
     repo.upsertDeployment(config, "idle");
+    if (spotConfig) repo.upsertDeployment(spotConfig, "idle");
   }
 
   const acct = await chain.getAccount(config.id);

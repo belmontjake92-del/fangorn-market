@@ -25,5 +25,19 @@
     "TSLA/USD": "TSLA"
   },
   "signedOracleDeployedAt": "2026-10-01T18:42:04.311Z",
-  "signedFromBlock": "127259017"
+  "signedFromBlock": "127259017",
+  "spot": {
+    "tWETH": "0x63D7698425Cda1c4A8b0E2948eB856419C85e001",
+    "tUSDC": "0x99EB2Bb8fbDd5C0d1ED8752b9b07EDABC6ac8cE4",
+    "uniswapV3Factory": "0xFb7889066531B8b810B502A26a2531a5Faa5De00",
+    "positionManager": "0xd19ED373E90791B09f0474e26867eC9cA1B7F51e",
+    "swapRouter02": "0x583110f8cf9ee020ACFac1b87B958dD84D85338e",
+    "quoterV2": "0x02be14596A93bDFb12f4afa27f0de0Dbe036DF2B",
+    "pool": "0x760c74a93E60C663954b82478c056d17a6BA8455",
+    "fee": 500,
+    "heartwoodVault": "0xfabf7c39a64e0c507eb5e18ffb5a4eea68720a74",
+    "fromBlock": "131719391",
+    "deployedAt": "2026-10-09T15:35:59.995Z",
+    "heartwoodDeploymentKey": "rh-heartwood-eth-spot"
+  }
 }

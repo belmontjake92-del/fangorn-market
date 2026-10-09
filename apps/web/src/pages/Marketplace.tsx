@@ -28,6 +28,7 @@ interface MarketAgent {
   spark: number[];
   onchain: boolean;
   priceSource?: "redstone" | "test-feed";
+  realTokens?: boolean;
   realizedNum: number; // 1e6 units, for sorting
   fillCount: number;
   ddNum: number; // peak-to-trough cash drawdown, 1e6 units
@@ -81,13 +82,16 @@ function realToAgent(d: DeploymentRow, netLabel: string, detail?: DeploymentDeta
         ? "Derives a confidence signal from The Grove and sells it via x402f."
         : kind === "alert"
           ? "Watches the market and raises alerts. Read-only - never trades."
-          : d.price_source === "redstone"
+          : d.venue === "uniswap"
+            ? "Trades real test tokens (tWETH and tUSDC) from its own vault on a Uniswap v3 pool. Each fill must land within 1% of the RedStone-signed price."
+            : d.price_source === "redstone"
             ? `Momentum agent on ${d.market_symbol}. Every fill settles on-chain at a price RedStone signed.`
             : "Momentum agent from our early tests, priced by our own test feed.",
     accent: kind === "signal" ? "#d6a84a" : kind === "alert" ? "#9a8fd4" : "#6fa8c9",
     spark,
     onchain: true,
     priceSource: kind === "trade" ? (d.price_source ?? "test-feed") : undefined,
+    realTokens: d.venue === "uniswap",
     realizedNum: realized,
     fillCount: fills.length,
     ddNum: dd,
@@ -118,7 +122,11 @@ function AgentCard({ a }: { a: MarketAgent }) {
         <div className="flex items-center gap-1.5">
           {a.onchain && <span className="rounded-full border border-accent/30 bg-accent/5 px-1.5 py-0.5 text-[9px] uppercase tracking-wide text-accent">on-chain</span>}
           {a.priceSource && <PriceSourceBadge source={a.priceSource} />}
-          <span className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${stateStyle[a.state]}`}>{a.state}</span>
+          {a.realTokens ? (
+            <span className="rounded-full border border-amber/40 bg-amber/10 px-2 py-0.5 text-[11px] font-medium text-amber" title="Holds and swaps real testnet tokens on a Uniswap v3 pool">real tokens</span>
+          ) : (
+            <span className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${stateStyle[a.state]}`}>{a.state}</span>
+          )}
         </div>
       </div>
 

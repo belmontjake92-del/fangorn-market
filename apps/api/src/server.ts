@@ -12,7 +12,12 @@ import { parseBacktestParams, runBacktest } from "./backtest.js";
  * was priced by our own test feed through the old owner-set oracle.
  */
 function withPriceSource(d: Record<string, unknown>): Record<string, unknown> {
-  return { ...d, price_source: SIGNED_MARKETS[String(d.market_symbol)] ? "redstone" : "test-feed" };
+  return {
+    ...d,
+    price_source: SIGNED_MARKETS[String(d.market_symbol)] ? "redstone" : "test-feed",
+    // "-spot" agents trade real test tokens through an AgentVault on Uniswap v3.
+    venue: String(d.key).endsWith("-spot") ? "uniswap" : "ledger",
+  };
 }
 
 /** Resolve the repo for a request's `?network=` (arbitrum | robinhood). */
