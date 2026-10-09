@@ -114,7 +114,14 @@ async function main() {
     openingCash: usd(1000),
     limits: { maxPositionNotional: usd(2000), dailyLossLimit: usd(100) },
     market: { symbol: SYMBOL, marketId: marketId(SYMBOL), label: market.label, assetClass: market.assetClass },
-    strategy: { kind: "threshold-momentum", lookback: 5, band: 0.0005, clipSize: clip },
+    // Only act on a move of more than 0.3% from the average of the last 15
+    // prices (about 30 minutes at 2-minute ticks), so sideways noise is ignored.
+    strategy: {
+      kind: "threshold-momentum",
+      lookback: Number(process.env.LOOKBACK ?? 15),
+      band: Number(process.env.BAND ?? 0.003),
+      clipSize: clip,
+    },
   };
   try {
     await chain.openDeployment({
